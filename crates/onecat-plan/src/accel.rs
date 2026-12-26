@@ -652,7 +652,8 @@ fn resolve_lm_head(
         | ModelFamily::Qwen35Dense
         | ModelFamily::Gemma4
         | ModelFamily::Mistral5
-        | ModelFamily::MuseGlimmer => {
+        | ModelFamily::MuseGlimmer
+        | ModelFamily::Hy41Flash => {
             if model_cfg.quant_scheme == QuantScheme::Fp8Block && !model_cfg.tie_word_embeddings {
                 AccelDecision::active(
                     LmHeadAccelPolicy::Fp8LmHead,

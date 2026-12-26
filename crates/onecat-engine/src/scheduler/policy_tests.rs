@@ -44,6 +44,7 @@ fn make_seq(id: u64, prompt_len: usize, processed: usize, admitted_at: Instant) 
         needs_penalty_seed: false,
         needs_ngram_prefix_seed: false,
         pending_gdn_restore: None,
+        pending_l3_load: None,
         restored_prefix_hash: None,
         checkpoint_targets: Vec::new(),
         periodic_checkpoints: Vec::new(),

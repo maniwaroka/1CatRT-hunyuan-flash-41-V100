@@ -204,6 +204,8 @@ pub fn run_skinny_nvfp4_single_pass(
             w13_qscales: w.w13_qscales.as_ptr(),
             w13_gscales: w.w13_gscales.as_typed_ptr::<f32>(),
             w13_global_scale_host: w.w13_global_scale_host,
+            w13_up_gscales: std::ptr::null(),
+            w13_up_global_scale_host: 0.0,
             perm: args.perm.as_const().as_typed_ptr::<i32>(),
             gids: args.gids.as_const().as_typed_ptr::<i32>(),
             goff: args.goff.as_const().as_typed_ptr::<i32>(),

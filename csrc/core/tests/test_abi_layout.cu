@@ -116,7 +116,7 @@ int main() {
     return 1;
   }
 
-  if (num_structs != 159u) {
+  if (num_structs != 178u) {
     std::fprintf(stderr, "[FAIL] expected 159 guarded ABI structs, got %zu\n",
                  num_structs);
     return 1;
@@ -173,6 +173,25 @@ int main() {
       "OnecatPad3dIm2colDesc",
       "OnecatAudioConv1dDesc",
       "OnecatAudioConvTranspose1dDesc",
+      "OnecatIhcPreDesc",
+      "OnecatIhcPostDesc",
+      "OnecatIhcHeadDesc",
+      "OnecatEngramInjectDesc",
+      "OnecatMlaSinkAttnDesc",
+      "OnecatHy41KvScatterDesc",
+      "OnecatHy41KvGatherDesc",
+      "OnecatHy41IndexerPoolDesc",
+      "OnecatHy41IndexerScoreDesc",
+      "OnecatHy41IndexerSelectDesc",
+      "OnecatHy41KvGatherSparseDesc",
+      "OnecatMlaSinkAttnPrefillDesc",
+      "OnecatHq8GemmDesc",
+      "OnecatHy41HostKvDesc",
+      "OnecatHy41DflyUnionDesc",
+      "OnecatHy41IndexerScoreFusedDesc",
+      "OnecatHy41MlaPrefillSegDesc",
+      "OnecatHy41AttnSegAccumDesc",
+      "OnecatHy41AttnSegFinalizeDesc",
   };
   for (const char* req : kRequiredStructs) {
     if (seen_structs.find(req) == seen_structs.end()) {
@@ -202,6 +221,19 @@ int main() {
                 "OnecatCommMoeRouteSumRmsNormDesc size");
   static_assert(sizeof(OnecatPagedAttnDesc) > 0, "empty desc");
   static_assert(sizeof(OnecatGemmNvfp4Desc) > 0, "empty desc");
+  static_assert(sizeof(OnecatHq8GemmDesc) == 72, "OnecatHq8GemmDesc size");
+  static_assert(sizeof(OnecatHy41HostKvDesc) == 56, "OnecatHy41HostKvDesc size");
+  static_assert(offsetof(OnecatHy41HostKvDesc, kv_fp8) == 44,
+                "OnecatHy41HostKvDesc kv_fp8 offset");
+  static_assert(offsetof(OnecatHy41HostKvDesc, kv_hq8) == 48,
+                "OnecatHy41HostKvDesc kv_hq8 offset");
+  static_assert(sizeof(OnecatHy41DflyUnionDesc) == 56,
+                "OnecatHy41DflyUnionDesc size");
+  static_assert(sizeof(OnecatHy41IndexerScoreFusedDesc) == 40,
+                "OnecatHy41IndexerScoreFusedDesc size");
+  static_assert(offsetof(OnecatHy41DflyUnionDesc, u_cap) >
+                    offsetof(OnecatHy41DflyUnionDesc, sel_stride),
+                "OnecatHy41DflyUnionDesc::u_cap must follow sel_stride");
   static_assert(sizeof(OnecatMoeFusedDesc) > 0, "empty desc");
   static_assert(sizeof(OnecatMoeMxfp4LatentDesc) > 0, "empty desc");
   static_assert(sizeof(OnecatDcpTokenSparseMqaDesc) > 0, "empty desc");

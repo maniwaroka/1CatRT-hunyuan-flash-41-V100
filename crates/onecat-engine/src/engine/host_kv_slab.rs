@@ -83,7 +83,7 @@ pub(super) fn rank_hicache_slab_enabled(
     num_prefix_state_slots: usize,
     state_host_bytes_per_slot: usize,
 ) -> bool {
-    let has_state = model_cfg.has_recurrent_prefix_state();
+    let has_state = model_cfg.has_prefix_state_at(plan.max_context);
     plan.enable_prefix_cache
         && plan.hicache_cpu_gb > 0.0
         && prefix_state_restorable(has_state, num_prefix_state_slots)
@@ -98,7 +98,7 @@ pub(super) fn prefix_state_restore_note(
     plan: &SM70ExecutionPlan,
     num_prefix_state_slots: usize,
 ) -> Option<String> {
-    let has_state = model_cfg.has_recurrent_prefix_state();
+    let has_state = model_cfg.has_prefix_state_at(plan.max_context);
     if !plan.enable_prefix_cache
         || plan.scheduler.pd_role == PdRole::Decode
         || model_cfg.num_gdn_layers() > 0
@@ -136,6 +136,8 @@ pub(super) struct SchedulerRebuildConfig {
     pub(super) eos_token_ids: Vec<i32>,
     pub(super) prefill_lane: Option<PrefillLanePlan>,
     pub(super) scheduler_policy: SchedulerPolicyConfig,
+    /// Persistent SSD L3 prefix tier config (`None` unless enabled on a supported runner).
+    pub(super) l3_prefix: Option<super::l3_prefix::L3PlanConfig>,
 }
 
 impl SchedulerRebuildConfig {
@@ -245,6 +247,9 @@ impl SchedulerRebuildConfig {
         }
         if let Some(ref lane_plan) = self.prefill_lane {
             scheduler = scheduler.with_prefill_lane(lane_plan.clone());
+        }
+        if let Some(ref l3) = self.l3_prefix {
+            scheduler = scheduler.with_l3_prefix(l3.clone());
         }
         scheduler
     }

@@ -392,6 +392,8 @@ pub(super) fn dispatch_work(
                 tail_saves: scheduled.tail_saves.clone(),
                 hicache_evict_ops: scheduled.hicache_evict_ops.clone(),
                 hicache_prefetch_ops: scheduled.hicache_prefetch_ops.clone(),
+                l3_loads: scheduled.l3_loads.clone(),
+                l3_saves: scheduled.l3_saves.clone(),
                 state_l2_demote_ops: scheduled.state_l2_demote_ops.clone(),
                 state_l2_promote_ops: scheduled.state_l2_promote_ops.clone(),
                 dirty_kv_generations: opts.dirty_kv_generations,

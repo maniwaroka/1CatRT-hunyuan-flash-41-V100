@@ -19,6 +19,9 @@ pub const ONECW_TENSOR_ALIGN: u64 = 256;
 /// Bit flags stored in `OnecwHeader::flags`.
 pub const ONECW_FLAG_REPLICATED_OMITTED: u32 = 1 << 0;
 pub const ONECW_FLAG_QPN2_PREPACKED: u32 = 1 << 1;
+/// Hy4.1-flash packs only: dense projections are native HQ8-32M (`hq8` codes + separate
+/// FP16 per-32 scales tensors, layout `hq8_wht32`) instead of dequantized FP16.
+pub const ONECW_FLAG_HQ8_DENSE: u32 = 1 << 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OnecwHeader {
@@ -194,6 +197,7 @@ impl OnecwTensorMeta {
             "int4_awq" => Ok(OnecatDtype::ONECAT_DTYPE_INT4_AWQ),
             "int4_gptq" | "w4a16" => Ok(OnecatDtype::ONECAT_DTYPE_INT4_GPTQ),
             "w8a16" | "int8_w8a16" => Ok(OnecatDtype::ONECAT_DTYPE_W8A16),
+            "hq8" | "hq8_wht32" => Ok(OnecatDtype::ONECAT_DTYPE_HQ8),
             "gguf_raw" | "gguf_q4_0" | "gguf_q8_0" | "gguf_q2_k" | "gguf_q3_k" | "gguf_q4_k"
             | "gguf_q5_k" | "gguf_q6_k" | "gguf_iq2_xxs" | "gguf_iq2_xs" | "gguf_iq3_xxs"
             | "gguf_iq4_nl" | "gguf_iq3_s" | "gguf_iq2_s" | "gguf_iq4_xs" | "gguf_iq1_m" => {
@@ -238,6 +242,7 @@ impl OnecwTensorMeta {
             "awq_qpn" => Ok(OnecatQuantLayout::ONECAT_LAYOUT_AWQ_QPN),
             "marlin" => Ok(OnecatQuantLayout::ONECAT_LAYOUT_MARLIN),
             "gguf_native" => Ok(OnecatQuantLayout::ONECAT_LAYOUT_GGUF_NATIVE),
+            "hq8_wht32" | "hq8_row_major" => Ok(OnecatQuantLayout::ONECAT_LAYOUT_HQ8_WHT32),
             other => bail!("unknown .1cw tensor layout '{other}' for {}", self.name),
         }
     }
@@ -343,6 +348,23 @@ mod tests {
         assert_eq!(
             dummy_meta("w8a16", "row_major").parse_dtype().unwrap(),
             OnecatDtype::ONECAT_DTYPE_W8A16
+        );
+        let hq8 = dummy_meta("hq8", "hq8_wht32");
+        assert_eq!(hq8.parse_dtype().unwrap(), OnecatDtype::ONECAT_DTYPE_HQ8);
+        assert_eq!(
+            hq8.parse_layout().unwrap(),
+            OnecatQuantLayout::ONECAT_LAYOUT_HQ8_WHT32
+        );
+        assert_eq!(hq8.parse_ggml_type(), None);
+        // Scale tensors stay plain FP16 row-major.
+        let scales = dummy_meta("fp16", "row_major");
+        assert_eq!(
+            scales.parse_dtype().unwrap(),
+            OnecatDtype::ONECAT_DTYPE_FP16
+        );
+        assert_eq!(
+            scales.parse_layout().unwrap(),
+            OnecatQuantLayout::ONECAT_LAYOUT_ROW_MAJOR
         );
         assert_eq!(dummy_meta("fp16", "row_major").parse_ggml_type(), None);
     }

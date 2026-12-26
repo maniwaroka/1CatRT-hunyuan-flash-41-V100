@@ -5,11 +5,15 @@
 use anyhow::Result;
 use onecat_sys::ffi::{
     OnecatC2PoolNormDesc, OnecatDcpMqaKvWriteDesc, OnecatDsaIndexerPrepDesc,
-    OnecatKvBlockTransferDesc, OnecatLayerNormDesc, OnecatMlaAttnDesc, OnecatMlaDcpCombineDesc,
-    OnecatMlaDcpInt8AttnDesc, OnecatMlaIndexInt8Desc, OnecatMlaIndexPartialDesc,
-    OnecatMlaIndexerDesc, OnecatMlaPrepDesc, OnecatMlaRingCommitDesc, OnecatMlaRingPrepDesc,
-    OnecatMlaTopkCausalDesc, OnecatMlaTopkLocalDesc, OnecatMlaTopkMergeDesc,
-    OnecatPagedLatentInt8WriteDesc, OnecatPagedLatentWriteDesc, OnecatRopeTailDesc, OnecatStream,
+    OnecatHy41AttnSegAccumDesc, OnecatHy41AttnSegFinalizeDesc,
+    OnecatHy41KvGatherDesc, OnecatHy41KvScatterDesc, OnecatHy41MlaPrefillSegDesc,
+    OnecatKvBlockTransferDesc,
+    OnecatLayerNormDesc, OnecatMlaAttnDesc, OnecatMlaDcpCombineDesc, OnecatMlaDcpInt8AttnDesc,
+    OnecatMlaIndexInt8Desc, OnecatMlaIndexPartialDesc, OnecatMlaIndexerDesc, OnecatMlaPrepDesc,
+    OnecatMlaRingCommitDesc, OnecatMlaRingPrepDesc, OnecatMlaSinkAttnDesc,
+    OnecatMlaSinkAttnPrefillDesc, OnecatMlaTopkCausalDesc,
+    OnecatMlaTopkLocalDesc, OnecatMlaTopkMergeDesc, OnecatPagedLatentInt8WriteDesc,
+    OnecatPagedLatentWriteDesc, OnecatRopeTailDesc, OnecatStream,
 };
 use onecat_sys::{Comm, Session, check, ffi};
 
@@ -447,5 +451,79 @@ pub fn dsa_indexer_prep_int8(desc: &OnecatDsaIndexerPrepDesc, stream: OnecatStre
 #[inline]
 pub fn dcp_mqa_kv_write(desc: &OnecatDcpMqaKvWriteDesc, stream: OnecatStream) -> Result<()> {
     check(unsafe { ffi::onecat_dcp_mqa_kv_write(desc, stream) })?;
+    Ok(())
+}
+
+/// MLA sink attention: q [T,H,256], kv_b [S,H,448] (k_nope 192 + v 256), k_pe
+/// [S,64] roped, sink [H] F32, optional gate_logits [T,H,256] -> out [T,H,256].
+#[inline]
+pub fn mla_sink_attn_fp16(desc: &OnecatMlaSinkAttnDesc, stream: OnecatStream) -> Result<()> {
+    check(unsafe { ffi::onecat_mla_sink_attn_fp16(desc, stream) })?;
+    Ok(())
+}
+
+/// Scatter [T,576] latent KV rows (512 kv_cmpr + 64 roped k_pe) into `cache`.
+#[inline]
+pub fn kv_scatter_fp16(desc: &OnecatHy41KvScatterDesc, stream: OnecatStream) -> Result<()> {
+    check(unsafe { ffi::onecat_hy41_kv_scatter_fp16(desc, stream) })?;
+    Ok(())
+}
+
+/// Gather `[start_pos, seq_len)` latent KV rows through `block_table` into
+/// contiguous [seq_len - start_pos, 576].
+#[inline]
+pub fn kv_gather_fp16(desc: &OnecatHy41KvGatherDesc, stream: OnecatStream) -> Result<()> {
+    check(unsafe { ffi::onecat_hy41_kv_gather_fp16(desc, stream) })?;
+    Ok(())
+}
+
+/// Tiled tensor-core prefill MLA sink attention (mask_mode 0 causal/window,
+/// mask_mode 2 sparse selection list; mask_mode 2 needs `workspace` for the
+/// per-query selection bitset).
+#[inline]
+pub fn mla_sink_attn_prefill_fp16(
+    desc: &OnecatMlaSinkAttnPrefillDesc,
+    stream: OnecatStream,
+) -> Result<()> {
+    check(unsafe { ffi::onecat_hy41_mla_sink_attn_prefill_fp16(desc, stream) })?;
+    Ok(())
+}
+
+/// Segmented DSA prefill MLA sink attention over one key segment
+/// `[k_pos_offset, k_pos_offset + kv_len)` (`num_tokens >= 96`, mask_mode 0/2).
+/// Writes normalized ungated FP32 `out` plus the raw per-(row,head) online
+/// softmax state `seg_ml = [m, l]` F32. Sink is injected only when
+/// `inject_sink != 0`; combine segments with `attn_seg_accumulate_fp32` and
+/// `attn_seg_finalize_fp16`.
+#[inline]
+pub fn mla_sink_attn_prefill_seg_fp16(
+    desc: &OnecatHy41MlaPrefillSegDesc,
+    stream: OnecatStream,
+) -> Result<()> {
+    check(unsafe { ffi::onecat_hy41_mla_sink_attn_prefill_seg_fp16(desc, stream) })?;
+    Ok(())
+}
+
+/// Combine one segmented prefill result (FP32 normalized `seg_o`) into the
+/// running unnormalized online softmax accumulator (`reset != 0` initializes:
+/// `acc_o = seg_o * seg_l`,
+/// `acc_ml = seg_ml`). See `OnecatHy41AttnSegAccumDesc`.
+#[inline]
+pub fn attn_seg_accumulate_fp32(
+    desc: &OnecatHy41AttnSegAccumDesc,
+    stream: OnecatStream,
+) -> Result<()> {
+    check(unsafe { ffi::onecat_hy41_attn_seg_accumulate_fp32(desc, stream) })?;
+    Ok(())
+}
+
+/// Finalize segmented prefill: `out = FP16((acc_o / acc_l) * sigmoid(gate))`
+/// (gate optional), with `acc_l <= 0` mapped to 0.
+#[inline]
+pub fn attn_seg_finalize_fp16(
+    desc: &OnecatHy41AttnSegFinalizeDesc,
+    stream: OnecatStream,
+) -> Result<()> {
+    check(unsafe { ffi::onecat_hy41_attn_seg_finalize_fp16(desc, stream) })?;
     Ok(())
 }

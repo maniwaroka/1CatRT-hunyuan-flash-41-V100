@@ -377,6 +377,9 @@ typedef struct OnecatMoeSkinnyNvfp4W13Desc {
   const void* w13_qscales;     // QPN2 (or VEC4) FP8 E4M3FN scales
   const float* w13_gscales;    // Optional [num_experts] FP32 global scales
   float w13_global_scale_host; // Applied when w13_gscales == NULL
+  const float* w13_up_gscales; // Optional [num_experts] FP32 up-matrix global
+                               // scales (NULL and host == 0 => gate scale)
+  float w13_up_global_scale_host; // Applied when w13_up_gscales == NULL and != 0
   const int32_t* perm;         // [S] sorted slot indices
   const int32_t* gids;         // [max_groups] active expert IDs
   const int32_t* goff;         // [max_groups + 1] CSR group offsets
@@ -430,6 +433,9 @@ typedef struct OnecatMoeNvfp4GroupedDesc {
   const void* w13_scales;         // [E, ...] FP8 E4M3FN scales
   const float* w13_gscales;       // Optional [E] FP32 global scales
   float w13_global_scale_host;    // Applied when w13_gscales == NULL
+  const float* w13_up_gscales;    // Optional [E] FP32 up-matrix global scales
+                                  // (NULL and host == 0 => same as w13 gate scale)
+  float w13_up_global_scale_host; // Applied when w13_up_gscales == NULL and != 0
   const void* w2_codes;           // [E, ...] RAW or QPN2 (or VEC4) NVFP4 codes
   const void* w2_scales;          // [E, ...] FP8 E4M3FN scales
   const float* w2_gscales;        // Optional [E] FP32 global scales

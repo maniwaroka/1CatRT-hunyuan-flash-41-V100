@@ -158,13 +158,26 @@ pub(crate) fn pack_left_vision_out(pack_meta: &str) -> bool {
     let Ok(meta) = serde_json::from_str::<serde_json::Value>(pack_meta) else {
         return false;
     };
-    meta.get("model_arch").and_then(serde_json::Value::as_str)
-        == Some("Mistral5ForConditionalGeneration")
-        && meta.get("has_vision").is_none()
-        && meta
-            .get("skipped_vision_tensors")
-            .and_then(serde_json::Value::as_u64)
-            .is_some_and(|n| n > 0)
+    let arch = meta
+        .get("model_arch")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    let has_vision = meta
+        .get("has_vision")
+        .and_then(serde_json::Value::as_bool);
+    if arch == "Mistral5ForConditionalGeneration" {
+        return has_vision.is_none()
+            && meta
+                .get("skipped_vision_tensors")
+                .and_then(serde_json::Value::as_u64)
+                .is_some_and(|n| n > 0);
+    }
+    if arch.to_ascii_lowercase().contains("hyv4flash") {
+        // Hy4.1 text-only packs (M1) set `include_vision: false` and have no `has_vision`
+        // key; a vision pack sets both true.
+        return has_vision != Some(true);
+    }
+    false
 }
 
 /// [`pack_left_vision_out`] for the pack in `pack_dir`, when vision is switched on.
@@ -295,5 +308,11 @@ mod tests {
         assert!(!pack_left_vision_out(text_model));
         assert!(!pack_left_vision_out(glimmer));
         assert!(!pack_left_vision_out("not json"));
+        // Hy4.1: the M1 text-only pack omitted all 441 `vit.*` tensors; a vision pack must
+        // carry `has_vision: true`.
+        let hy41_text = r#"{"model_arch": "HYV4FlashForConditionalGeneration", "include_vision": false, "omitted_vision": 441}"#;
+        let hy41_vision = r#"{"model_arch": "HYV4FlashForConditionalGeneration", "include_vision": true, "has_vision": true, "omitted_vision": 0}"#;
+        assert!(pack_left_vision_out(hy41_text));
+        assert!(!pack_left_vision_out(hy41_vision));
     }
 }

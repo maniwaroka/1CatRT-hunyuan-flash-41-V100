@@ -5,6 +5,7 @@
 pub mod blocks;
 pub mod deepseek_v41;
 pub mod gemma4;
+pub mod hy41_flash;
 pub mod inkling2;
 mod linear_weight;
 pub mod llama_qwen;
@@ -31,6 +32,7 @@ pub use blocks::{
 };
 pub use deepseek_v41::DeepseekV41Rank;
 pub use gemma4::Gemma4Rank;
+pub use hy41_flash::Hy41FlashRank;
 pub use inkling2::Inkling2Rank;
 pub use linear_weight::LinearWeight;
 pub use llama_qwen::LlamaQwenRank;
@@ -523,6 +525,75 @@ pub trait ModelRunner: Send {
         Ok(0)
     }
 
+    /// Persistent SSD L3 prefix cache: bytes of one per-rank KV block (all layers, one physical
+    /// block). `0` disables L3 persistence for this runner.
+    fn l3_kv_block_bytes(&self) -> usize {
+        0
+    }
+
+    /// Persistent SSD L3 prefix cache: copies one physical KV block out of the GPU cache into a
+    /// host byte vector (`l3_kv_block_bytes()` bytes). Synchronous on `stream`.
+    fn l3_export_kv_block(&self, block_id: i32, stream: OnecatStream) -> Result<Vec<u8>> {
+        let _ = (block_id, stream);
+        bail!("l3_unsupported: runner cannot export L3 KV blocks")
+    }
+
+    /// Persistent SSD L3 prefix cache: fast export for a KV block that already resides in
+    /// authoritative host memory (e.g. Hy4.1 HostKV overflow pages). When supported and the
+    /// block is host-resident, invokes `visit` with each contiguous layer slice in external
+    /// prefix-page order (`[layer][block_size][576]`) and returns `Ok(true)` without any GPU
+    /// sync or staging copy. `Ok(false)` tells the caller to use the regular export/Host-KV
+    /// staging hooks.
+    fn l3_visit_host_resident_kv_block(
+        &self,
+        block_id: i32,
+        visit: &mut dyn FnMut(&[u8]) -> Result<()>,
+    ) -> Result<bool> {
+        let _ = (block_id, visit);
+        Ok(false)
+    }
+
+    /// Persistent SSD L3 prefix cache: copies one host byte vector into physical KV block
+    /// `block_id`. The H2D copies are ordered on `stream` before any later kernel on it.
+    fn l3_import_kv_block(
+        &mut self,
+        block_id: i32,
+        bytes: &[u8],
+        stream: OnecatStream,
+    ) -> Result<()> {
+        let _ = (block_id, bytes, stream);
+        bail!("l3_unsupported: runner cannot import L3 KV blocks")
+    }
+
+    /// Persistent SSD L3 prefix cache: whether every TP rank of this runner holds byte-identical
+    /// KV blocks and hybrid state snapshots (e.g. Hy4.1 TP4 replicated KV/IndexPool state). When
+    /// true the engine stores ONE shared KV + state copy per L3 entry (`kv.r0.bin`/`state.r0.bin`)
+    /// instead of one file per rank; legacy per-rank entries remain readable.
+    fn l3_shared_tp_replicas(&self) -> bool {
+        false
+    }
+
+    /// Persistent SSD L3 prefix cache: exact serialized state-blob bytes per rank for a hybrid
+    /// prefix of `token_count` tokens (`0` when the runner cannot serialize its state).
+    fn l3_state_bytes_for_tokens(&self, token_count: usize) -> usize {
+        let _ = token_count;
+        0
+    }
+
+    /// Persistent SSD L3 prefix cache: serializes the hybrid state snapshot held in dedicated
+    /// prefix slot `slot` into a self-describing host blob.
+    fn l3_export_state_blob(&self, slot: i32) -> Result<Option<Vec<u8>>> {
+        let _ = slot;
+        Ok(None)
+    }
+
+    /// Persistent SSD L3 prefix cache: installs a self-describing state blob into dedicated
+    /// prefix slot `slot` so a later `restore_gdn_states` restores it to the active state.
+    fn l3_import_state_blob(&mut self, slot: i32, bytes: &[u8]) -> Result<()> {
+        let _ = (slot, bytes);
+        bail!("l3_unsupported: runner cannot import L3 hybrid state")
+    }
+
     /// Whether this model runner natively extracts last-layer hidden-state embeddings.
     fn supports_embeddings(&self) -> bool {
         false
@@ -676,6 +747,10 @@ pub fn build_model_runner(
         }
         ModelFamily::MuseGlimmer => {
             let runner = MuseGlimmerRank::new(sess, arena, model_cfg, plan, rank)?;
+            Ok(Box::new(runner))
+        }
+        ModelFamily::Hy41Flash => {
+            let runner = Hy41FlashRank::new(sess, arena, model_cfg, plan, rank)?;
             Ok(Box::new(runner))
         }
     }

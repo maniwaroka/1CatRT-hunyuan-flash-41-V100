@@ -1,0 +1,10 @@
+{
+ "format": "safetensors",
+ "file": "rest.safetensors",
+ "bytes": 3547501188,
+ "header_bytes": 160256,
+ "tensors": 1365,
+ "sha256": "fa8acb815f2ffd1a10af52439ee79aaf951443bfabad3f64ced691c845f07e8b",
+ "note": "BF16/F32/I32 tensors kept at original precision; byte-identical payloads vs BF16 source",
+ "created": "2026-12-25T01:09:18+0800"
+}

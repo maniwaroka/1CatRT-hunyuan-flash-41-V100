@@ -89,6 +89,7 @@ impl Rig {
                 schedule_policy,
                 ..Default::default()
             },
+            l3_prefix: None,
         };
         let hot = match hot {
             Hot::All => BLOCKS,

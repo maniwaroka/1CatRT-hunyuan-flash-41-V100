@@ -82,3 +82,80 @@ pub(super) fn build_glm_xml_lark(
     }
     Ok(g)
 }
+
+
+/// Generates the Hy4.1 native tool-call grammar. The official Hy4.1 template wraps one or
+/// more calls in `<tool_calls:opensource>...</tool_calls:opensource>` and uses
+/// GLM-style XML arguments with `:opensource` tag suffixes; parsed by `Hy41ToolStreamParser`.
+pub(super) fn build_hy41_xml_lark(
+    tools: &[ToolDefinition],
+    require_call: bool,
+    opts: ToolGrammarOptions,
+) -> Result<String, String> {
+    let mut g = String::new();
+    let start_rhs = if opts.allow_optional_think {
+        "think_block? body"
+    } else {
+        "body"
+    };
+    let _ = writeln!(g, "start: {start_rhs}");
+    if !require_call {
+        return Err("the Hy4.1 tool grammar only supports mandatory tool calls".to_string());
+    }
+    let calls = if opts.parallel_tool_calls {
+        "fn_call+"
+    } else {
+        "fn_call"
+    };
+    let _ = writeln!(
+        g,
+        "body: {} WS? {calls} WS? {}",
+        lark_literal("<tool_calls:opensource>"),
+        lark_literal("</tool_calls:opensource>")
+    );
+    let alts: Vec<String> = (0..tools.len()).map(|i| format!("call_{i}")).collect();
+    let _ = writeln!(g, "fn_call: {}", alts.join(" | "));
+    g.push_str("WS: /[ \\t\\r\\n]+/\n");
+    let call_open = "<tool_call:opensource>";
+    let call_close = "</tool_call:opensource>";
+    let key_open = "<arg_key:opensource>";
+    let key_close = "</arg_key:opensource>";
+    let val_open = "<arg_value:opensource>";
+    let val_close = "</arg_value:opensource>";
+    let style = XmlCallStyle {
+        call_open: &|name| format!("{call_open}{name}"),
+        call_close,
+        param_open: &|key, _| format!("{key_open}{key}{key_close}{val_open}"),
+        param_close: val_close,
+        forbidden_close: val_close,
+        forbid_frame_tags: false,
+        str_close_rule: "hy41_str_close",
+        any_param_rule: "hy41_any_param",
+    };
+    let XmlCallNeeds {
+        str_close: mut needs_str_close,
+        any_param: needs_any_param,
+    } = emit_tool_call_rules(&mut g, tools, &style)?;
+    if needs_any_param {
+        needs_str_close = true;
+        let any_sep = format!("{key_close}{val_open}");
+        let _ = writeln!(
+            g,
+            "hy41_any_param: {} HY41_IDENT {} hy41_str_close",
+            lark_literal(key_open),
+            lark_literal(&any_sep)
+        );
+        g.push_str("HY41_IDENT: /[A-Za-z0-9_.\\-]+/\n");
+    }
+    if needs_str_close {
+        let _ = writeln!(
+            g,
+            "hy41_str_close[lazy]: /(.|\\n)*{}/",
+            escape_lark_regex_literal(val_close)
+        );
+    }
+    if opts.allow_optional_think {
+        append_think_tag_rules(&mut g);
+    }
+    Ok(g)
+}

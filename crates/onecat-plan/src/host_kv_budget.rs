@@ -3,6 +3,7 @@
 // 1CatRT V2 — Unified 4-Codec Host KV & HiCache Capacity Planner (pure Rust, zero FFI).
 //
 // Synthesizes 4-codec page budgeting (#2028) with unified single-budget HiCache + Active
+// onecat-loc-exempt: Cohesive unified host-KV capacity planner + Hy41 replication/FP8/chunk helpers
 // Sparse Host KV planning and single-process TP replica-group host deduplication.
 
 use serde::{Deserialize, Serialize};
@@ -11,12 +12,21 @@ use crate::accel::{OnecwPackProbe, SpecAccelPolicy};
 use crate::config::KvCodecKind;
 use crate::model_config::{ModelConfig, ModelFamily};
 use crate::qsa_index::{QSA_INDEX_DIM, QsaIndexMode};
+pub use crate::host_kv_fp8::{hy41_host_kv_covers_ctx, hy41_kv_page_bytes};
 
-const GIB: u64 = 1024 * 1024 * 1024;
+pub(crate) const GIB: u64 = 1024 * 1024 * 1024;
 const MIN_L1_HOT_BLOCKS: usize = 256;
 /// Keep at least 40% of available KV VRAM as the GPU L1 hot pool so active sparse decode
 /// maintains >95% hot-hit rates and generous zero-overhead Fast Path headroom.
 const MAX_IDX_VRAM_FRACTION: f64 = 0.60;
+/// Hy4.1-flash latent KV geometry: 42 layers, one 576-dim FP16 latent vector per token per
+/// layer, replicated across TP ranks (no per-head K/V split, no scales).
+pub const HY41_KV_LAYERS: usize = 42;
+pub const HY41_KV_LATENT: usize = 576;
+/// Upper bound on the Hy4.1 GPU L1 hot KV pool (4096 blocks = 65,536 tokens, ~2.96 GiB).
+/// The planner uses this as the pre-load upper bound; the runner additionally sizes the pool
+/// from actual post-allocation free VRAM so 512K/1M startup keeps a headroom reserve.
+pub const HY41_MAX_HOT_BLOCKS: usize = 4096;
 
 /// Resolved Host KV operating mode derived from `--hicache-gb` and model architecture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -38,7 +48,11 @@ pub struct HostKvPlan {
     pub mode: HostKvTierMode,
     /// Total pinned host RAM budget across all ranks (bytes).
     pub total_host_ram_bytes: u64,
-    /// Per-rank active sparse host KV budget (bytes; 0 unless `UnifiedActiveSparse`).
+    /// Active sparse host KV budget (bytes; 0 unless `UnifiedActiveSparse`). For private
+    /// per-rank host slabs this is one rank's budget; for families whose latent KV is
+    /// replicated across a TP replica group and shared in one process-wide slab (Hy4.1)
+    /// this is the **unique shared budget per replica group** (`total_host_ram_bytes /
+    /// unique_groups`, unique_groups = tp / kv_replica_group_size).
     pub active_host_bytes_per_rank: u64,
     /// Per-rank L2 Prefix/Session HiCache budget (bytes). In `UnifiedActiveSparse` it holds
     /// prefix states only, see [`HostKvPlan::prefix_kv_bytes_per_rank`].
@@ -87,7 +101,8 @@ pub fn kv_replica_group_size(model_cfg: &ModelConfig, tp_size: usize, dcp_size: 
     if dcp > 1 {
         return 1;
     }
-    if model_cfg.family == ModelFamily::DeepseekV41 {
+    if matches!(model_cfg.family, ModelFamily::DeepseekV41 | ModelFamily::Hy41Flash) {
+        // MLA latent KV is replicated (not head-sharded) on every TP rank.
         return tp;
     }
     let kv_heads = model_cfg.num_key_value_heads;
@@ -229,6 +244,79 @@ pub(crate) fn resolve_host_kv_plan(
             | KvCodecKind::Int8PerTokenHead
             | KvCodecKind::Tq4Nc
     );
+    // Hy4.1-flash: latent 576-dim KV replicated bit-identically across TP ranks, 42 layers,
+    // block16. Host/L3 pages are FP16 (756 KiB/block) or FP8 E4M3 (378 KiB/block, static
+    // scale 1.0, no scales); the GPU hot pool and attention math always stay FP16 (756 KiB
+    // per hot block). All TP ranks in a replica group share ONE process-wide pinned Host
+    // slab (`kv_replica_group_size = tp` at DCP1), so `--hicache-gb` is the total unique
+    // pinned host RAM budget and `unique_groups = tp / replica_group = 1`:
+    // `active_host_bytes_per_rank = total_host_ram_bytes / unique_groups`. Host RAM is the
+    // authoritative long-context tier; the GPU keeps an L1 hot pool (<=
+    // HY41_MAX_HOT_BLOCKS; runner further caps by actual free VRAM) plus per-layer IndexPool pooled keys (12 DSA layers x 4
+    // pools/block x 128 F16 = 12 KiB per virtual block, unchanged for FP8 KV). Prefix KV
+    // stays in the active host pages (no separate L2 prefix slab); IndexPool prefix
+    // snapshots live in the runner's lazy host-RAM store, so the whole budget goes to active
+    // host KV.
+    if model_cfg.family == ModelFamily::Hy41Flash {
+        if pp_size != 1
+            || dcp > 1
+            || !matches!(
+                kv_codec,
+                KvCodecKind::Fp16 | KvCodecKind::Fp8E4m3 | KvCodecKind::Int8PerTokenHead
+            )
+            || avail_kv_vram_bytes == 0
+        {
+            return prefix_only;
+        }
+        let page_bytes = hy41_kv_page_bytes(block_size, kv_codec);
+        if page_bytes == 0 {
+            return prefix_only;
+        }
+        // The GPU L1 hot pool always holds FP16 latent blocks (attention kernels unchanged),
+        // so its VRAM footprint is computed from the FP16 page size even for FP8 host pages.
+        let hot_page_bytes = hy41_kv_page_bytes(block_size, KvCodecKind::Fp16);
+        // Shared-slab dedup: TP ranks in the same replica group hold identical latent KV
+        // (kv_replica_group_size = tp at DCP1), so the unique pinned slab budget is divided
+        // by the number of independent replica groups (1 at TP4), not by tp.
+        let active_per_rank_bytes = total_host_ram_bytes / (unique_groups.max(1) as u64);
+        let host_virt_blocks = (active_per_rank_bytes as usize) / page_bytes;
+        // Fixed GPU bytes per virtual block: IndexPool pooled keys + directory/generation
+        // entries. (`d_idx_scores/tmp` are bounded separately by the runner's scratch and
+        // checked against real post-load VRAM there.)
+        let idx_pooled_per_vblock = 12usize * 4 * 128 * 2;
+        let fixed_per_vblock = idx_pooled_per_vblock + HY41_KV_LAYERS * 20 + 16;
+        let max_fixed_vram = ((avail_kv_vram_bytes as f64) * MAX_IDX_VRAM_FRACTION) as usize;
+        let gpu_bound_blocks = (max_fixed_vram / fixed_per_vblock.max(1))
+            .min((i32::MAX as usize) / block_size - 1);
+        let total_virtual_blocks = host_virt_blocks.min(gpu_bound_blocks);
+        if total_virtual_blocks <= native_gpu_blocks {
+            return prefix_only;
+        }
+        let fixed_used = total_virtual_blocks.saturating_mul(fixed_per_vblock);
+        let hot_vram = (avail_kv_vram_bytes as usize).saturating_sub(fixed_used);
+        let hot_per_vblock = hot_page_bytes.saturating_add(HY41_KV_LAYERS * 20);
+        let l1_hot_virtual_blocks = (hot_vram / hot_per_vblock.max(1))
+            .min(total_virtual_blocks)
+            .min(HY41_MAX_HOT_BLOCKS);
+        let min_hot = MIN_L1_HOT_BLOCKS.min(native_gpu_blocks / 2).max(64);
+        if l1_hot_virtual_blocks < min_hot
+            || total_virtual_blocks <= l1_hot_virtual_blocks
+        {
+            return prefix_only;
+        }
+        return HostKvPlan {
+            mode: HostKvTierMode::UnifiedActiveSparse,
+            total_host_ram_bytes,
+            active_host_bytes_per_rank: active_per_rank_bytes,
+            prefix_hicache_bytes_per_rank: 0,
+            total_virtual_blocks,
+            l1_hot_virtual_blocks,
+            total_capacity_tokens: total_virtual_blocks.saturating_mul(block_size),
+            l1_hot_capacity_tokens: l1_hot_virtual_blocks.saturating_mul(block_size),
+            kv_replica_group_size: replica_group,
+        };
+    }
+
     if model_cfg.family != ModelFamily::Qwen4Moe
         || !has_qsa
         || pp_size != 1
@@ -595,4 +683,5 @@ mod tests {
             Int8PerTokenHead
         );
     }
+
 }

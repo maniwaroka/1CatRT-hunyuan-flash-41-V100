@@ -48,7 +48,11 @@ fn finish_standard_tail(
     if worker_done_rxs.len() > 1 {
         pending.push_back(PendingAck::StandardTail);
     }
-    on_primary || step.pending_gdn_saves.is_empty() || drain_pending_acks(worker_done_rxs, pending)
+    // L3 checkpoint saves are staged by every rank into a shared `.tmp-<hash>` dir; the commit
+    // hook renames/removes it, so all ranks must have finished before the step commits.
+    let wait_all_ranks = !step.l3_saves.is_empty();
+    (!wait_all_ranks && (on_primary || step.pending_gdn_saves.is_empty()))
+        || drain_pending_acks(worker_done_rxs, pending)
 }
 
 const STATS_PUBLISH_INTERVAL: Duration = Duration::from_millis(50);

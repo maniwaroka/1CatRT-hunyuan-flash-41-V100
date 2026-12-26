@@ -10,7 +10,7 @@ use onecat_ops::linear as ops_linear;
 use onecat_ops::{
     DevicePtr, OnecatDtype, OnecatGemmBf16Desc, OnecatGemmFp8Desc, OnecatGemmFp16Desc,
     OnecatGemmGgufDesc, OnecatGemmNvfp4Desc, OnecatGemmWna16Desc, OnecatGgmlType,
-    OnecatQuantLayout, OnecatStream, Session,
+    OnecatHq8GemmDesc, OnecatQuantLayout, OnecatStream, Session,
 };
 use onecat_weights::WeightArena;
 
@@ -59,6 +59,14 @@ pub enum LinearWeight {
     GgufNative {
         weight: DevicePtr,
         ggml_type: OnecatGgmlType,
+        n: i32,
+        k: i32,
+    },
+    /// Native Hy4.1-flash HQ8-32M: INT8 `codes` `[n, k]` (`hq8_wht32` layout) plus
+    /// separate FP16 per-32-block `scales` `[n, k/32]`.
+    Hq8 {
+        codes: DevicePtr,
+        scales: DevicePtr,
         n: i32,
         k: i32,
     },
@@ -163,6 +171,41 @@ impl LinearWeight {
         let n = w_meta.shape[0] as i32;
         let k = w_meta.shape[1] as i32;
 
+        if w_meta.dtype == OnecatDtype::ONECAT_DTYPE_HQ8 {
+            if w_meta.layout != OnecatQuantLayout::ONECAT_LAYOUT_HQ8_WHT32 {
+                bail!(
+                    "HQ8 weight '{weight_name}' expected HQ8_WHT32 layout, got {:?}",
+                    w_meta.layout
+                );
+            }
+            if n <= 0 || k <= 0 || k % 32 != 0 {
+                bail!(
+                    "HQ8 weight '{weight_name}' invalid shape [{n}, {k}] (k must be a positive multiple of 32)"
+                );
+            }
+            let scale_name = format!("{prefix}.hq8_scales");
+            let (s_meta, s_ptr) = arena.get(&scale_name)?;
+            if s_meta.dtype != OnecatDtype::ONECAT_DTYPE_FP16 {
+                bail!(
+                    "HQ8 scales '{scale_name}' expected FP16, got {:?}",
+                    s_meta.dtype
+                );
+            }
+            let want_scales = [(n as usize), (k as usize) / 32];
+            let got_scales: Vec<usize> = s_meta.shape.iter().map(|&d| d.max(0) as usize).collect();
+            if got_scales != want_scales {
+                bail!(
+                    "HQ8 scales '{scale_name}' expected shape {want_scales:?}, got {got_scales:?}"
+                );
+            }
+            return Ok(Self::Hq8 {
+                codes: DevicePtr::from_raw(w_ptr),
+                scales: DevicePtr::from_raw(s_ptr),
+                n,
+                k,
+            });
+        }
+
         if w_meta.dtype == OnecatDtype::ONECAT_DTYPE_GGUF_RAW {
             let ggml_type = w_meta.ggml_type.ok_or_else(|| {
                 anyhow::anyhow!("GGUF native weight '{weight_name}' missing ggml_type metadata")
@@ -221,7 +264,8 @@ impl LinearWeight {
             | Self::Nvfp4 { n, .. }
             | Self::Fp8 { n, .. }
             | Self::Wna16 { n, .. }
-            | Self::GgufNative { n, .. } => n,
+            | Self::GgufNative { n, .. }
+            | Self::Hq8 { n, .. } => n,
         }
     }
 
@@ -233,7 +277,8 @@ impl LinearWeight {
             | Self::Nvfp4 { k, .. }
             | Self::Fp8 { k, .. }
             | Self::Wna16 { k, .. }
-            | Self::GgufNative { k, .. } => k,
+            | Self::GgufNative { k, .. }
+            | Self::Hq8 { k, .. } => k,
         }
     }
 
@@ -306,7 +351,7 @@ impl LinearWeight {
         let can_fuse = match *self {
             Self::Nvfp4 { n, .. } => n > 0 && n % 64 == 0,
             Self::Wna16 { n, .. } | Self::GgufNative { n, .. } => n > 0 && n % 2 == 0,
-            Self::Fp16 { .. } | Self::Bf16 { .. } | Self::Fp8 { .. } => false,
+            Self::Fp16 { .. } | Self::Bf16 { .. } | Self::Fp8 { .. } | Self::Hq8 { .. } => false,
         };
         if can_fuse {
             self.forward_impl(
@@ -484,6 +529,28 @@ impl LinearWeight {
                     ggml_type,
                     input_is_q8_1: false,
                     fuse_silu_mul,
+                },
+                stream,
+            )?,
+            Self::Hq8 {
+                codes,
+                scales,
+                n,
+                k,
+            } => ops_linear::gemm_hq8(
+                sess,
+                &OnecatHq8GemmDesc {
+                    input,
+                    codes: codes.as_ptr(),
+                    scales: scales.as_ptr(),
+                    bias,
+                    output,
+                    workspace,
+                    workspace_bytes,
+                    m,
+                    n,
+                    k,
+                    out_fp32: false,
                 },
                 stream,
             )?,

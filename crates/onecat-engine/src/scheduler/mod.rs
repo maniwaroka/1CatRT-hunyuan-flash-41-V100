@@ -13,6 +13,7 @@ mod dp_commit;
 pub mod dp_coordinator;
 pub mod dp_policy;
 mod dp_step_builder;
+mod l3_prefix;
 mod lane;
 mod loop_guard;
 mod pd_handoff;
@@ -32,8 +33,8 @@ use std::time::Instant;
 use anyhow::{Result, bail};
 use onecat_kv::{
     HiCacheEvictOp, HiCacheMetrics, HiCachePrefetchOp, HybridCheckpointLevel, HybridPrefixCache,
-    L2StateCache, L2StateMetrics, PagedKvPool, RadixEvictionPolicy, StateL2DemoteOp,
-    StateL2PromoteOp,
+    L2StateCache, L2StateMetrics, L3DiskCache, L3LoadPlan, L3SavePlan, PagedKvPool,
+    RadixEvictionPolicy, StateL2DemoteOp, StateL2PromoteOp,
 };
 use onecat_models::{MtpRoundInput, StepInput};
 use onecat_plan::{
@@ -110,6 +111,9 @@ pub(super) struct ActiveSequence {
     pub(super) needs_ngram_prefix_seed: bool,
     /// `(src_prefix_gdn_slot, pinned_block_hash)` to restore via D2D before first prefill chunk.
     pub(super) pending_gdn_restore: Option<(i32, u64)>,
+    /// Persistent SSD L3 restore planned at admission: KV blocks + state blob loaded by the
+    /// rank workers during the first prefill step (`L3LoadPlan`).
+    pub(super) pending_l3_load: Option<L3LoadPlan>,
     /// Parent checkpoint block hash restored at admission (persists past first prefill chunk so
     /// committing the new terminal Endpoint can demote obsolete linear-parent turns).
     pub(super) restored_prefix_hash: Option<u64>,
@@ -183,6 +187,10 @@ pub struct ScheduledStep {
     pub hicache_evict_ops: Vec<HiCacheEvictOp>,
     /// L2 -> L1 HiCache DMA prefetch ops to restore warm CPU-cached KV/GDN blocks before forward.
     pub hicache_prefetch_ops: Vec<HiCachePrefetchOp>,
+    /// Persistent SSD L3 KV/state loads executed by each rank BEFORE `restore_gdn_copies`.
+    pub l3_loads: Vec<L3LoadPlan>,
+    /// Persistent SSD L3 checkpoint saves executed by each rank AFTER `save_gdn_copies`.
+    pub l3_saves: Vec<L3SavePlan>,
     /// Premix L1 -> L2 decoupled state demote ops (executed BEFORE `tail_saves`/promotes/saves).
     pub state_l2_demote_ops: Vec<StateL2DemoteOp>,
     /// Premix L2 -> L1 decoupled state promote ops (executed BEFORE `restore_gdn_copies`).
@@ -301,6 +309,10 @@ pub struct ContinuousScheduler {
     /// next dispatched GPU step so cancelling/skipping/preempting a sequence never drops DMA ops
     /// for L1 blocks already committed to `UnifiedRadixCache` / `HybridPrefixCache`.
     pub(super) pending_hicache_prefetch: Vec<HiCachePrefetchOp>,
+    /// Persistent SSD L3 prefix tier (coordinator-side index/LRU + worker plan config); `None`
+    /// unless `--l3-nvme-gb > 0 --l3-nvme-dir <dir>` enabled it on a supported runner.
+    pub(super) l3_cfg: Option<crate::engine::l3_prefix::L3PlanConfig>,
+    pub(super) l3_disk: Option<L3DiskCache>,
     pub(super) free_mtp_slots: VecDeque<i32>,
     pub(super) max_concurrency: usize,
     pub(super) prefill_chunk: usize,
@@ -385,6 +397,8 @@ impl ContinuousScheduler {
             pending_decode_src_recycles: Vec::new(),
             deferred_gdn_slot_recycles: Vec::new(),
             pending_hicache_prefetch: Vec::new(),
+            l3_cfg: None,
+            l3_disk: None,
             free_mtp_slots,
             max_concurrency: max_conc,
             prefill_chunk: prefill_chunk.max(1),
@@ -1210,6 +1224,7 @@ impl ContinuousScheduler {
                     && mtp_slot >= 0
                     && plan.cached_tokens > 0,
                 pending_gdn_restore: plan.pending_gdn_restore,
+                pending_l3_load: plan.l3_load,
                 restored_prefix_hash,
                 checkpoint_targets: plan.checkpoint_targets,
                 periodic_checkpoints: plan.periodic_checkpoints,

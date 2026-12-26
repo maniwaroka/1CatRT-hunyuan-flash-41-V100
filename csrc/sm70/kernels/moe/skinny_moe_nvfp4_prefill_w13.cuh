@@ -64,6 +64,7 @@ template <bool Vec4, bool IsGeglu, int kHalfTiles>
 __global__ __launch_bounds__(kHalfTiles * 128, 1) void nvfp4_pf_w13_all_n_kernel(
     const uint8_t* __restrict__ qcodes, const uint8_t* __restrict__ qscales,
     const float* __restrict__ gscales, float gscale_host,
+    const float* __restrict__ up_gscales, float up_gscale_host,
     const half* __restrict__ x, half* __restrict__ act_sorted,
     const int32_t* __restrict__ sorted_tok,
     const int32_t* __restrict__ tile_exp,
@@ -279,7 +280,12 @@ __global__ __launch_bounds__(kHalfTiles * 128, 1) void nvfp4_pf_w13_all_n_kernel
   const int e_ep = s_meta[0];
   const int m_start_ep = s_meta[1];
   const int rows_ep = s_meta[2];
-  const float ep_sc = nvfp4_load_gscale(gscales, e_ep, gscale_host) * 128.0f;
+  const float gsc_g = nvfp4_load_gscale(gscales, e_ep, gscale_host);
+  const float gsc_u =
+      onecat::sm70::nvfp4_moe_detail::nvfp4_load_up_gscale(
+          up_gscales, e_ep, up_gscale_host, gsc_g);
+  const float ep_sc_g = gsc_g * 128.0f;
+  const float ep_sc_u = gsc_u * 128.0f;
   const int qp = (lane_ep >> 2) & 3;
   const int row_a = (lane_ep & 1) + ((lane_ep & 16) ? 4 : 0);
   const int col_a = (lane_ep & 2);
@@ -294,19 +300,19 @@ __global__ __launch_bounds__(kHalfTiles * 128, 1) void nvfp4_pf_w13_all_n_kernel
     const int r2 = r0 + 2;
     if (base_row + r0 < rows_ep) {
       *reinterpret_cast<half2*>(&smem->s_out[r0][nbase + col_a]) =
-          nvfp4_pf_act_pair<IsGeglu>(bg[0], bg[1], bu[0], bu[1], ep_sc,
-                                     swiglu_limit);
+          nvfp4_pf_act_pair<IsGeglu>(bg[0], bg[1], bu[0], bu[1], ep_sc_g,
+                                     ep_sc_u, swiglu_limit);
       *reinterpret_cast<half2*>(&smem->s_out[r0][nbase + col_a + 4]) =
-          nvfp4_pf_act_pair<IsGeglu>(bg[4], bg[5], bu[4], bu[5], ep_sc,
-                                     swiglu_limit);
+          nvfp4_pf_act_pair<IsGeglu>(bg[4], bg[5], bu[4], bu[5], ep_sc_g,
+                                     ep_sc_u, swiglu_limit);
     }
     if (base_row + r2 < rows_ep) {
       *reinterpret_cast<half2*>(&smem->s_out[r2][nbase + col_a]) =
-          nvfp4_pf_act_pair<IsGeglu>(bg[2], bg[3], bu[2], bu[3], ep_sc,
-                                     swiglu_limit);
+          nvfp4_pf_act_pair<IsGeglu>(bg[2], bg[3], bu[2], bu[3], ep_sc_g,
+                                     ep_sc_u, swiglu_limit);
       *reinterpret_cast<half2*>(&smem->s_out[r2][nbase + col_a + 4]) =
-          nvfp4_pf_act_pair<IsGeglu>(bg[6], bg[7], bu[6], bu[7], ep_sc,
-                                     swiglu_limit);
+          nvfp4_pf_act_pair<IsGeglu>(bg[6], bg[7], bu[6], bu[7], ep_sc_g,
+                                     ep_sc_u, swiglu_limit);
     }
     __syncthreads();
     if (base_row + er < rows_ep) {
@@ -366,7 +372,9 @@ static bool try_launch_w13_all_n(int32_t max_tiles, cudaStream_t cs,
     nvfp4_pf_w13_all_n_kernel<Vec4, IsGeglu, 5><<<g1, 640, kSmem, cs>>>(
         static_cast<const uint8_t*>(d->w13_codes),
         static_cast<const uint8_t*>(d->w13_scales), d->w13_gscales,
-        d->w13_global_scale_host, static_cast<const half*>(d->hidden_states),
+        d->w13_global_scale_host, d->w13_up_gscales,
+        d->w13_up_global_scale_host,
+        static_cast<const half*>(d->hidden_states),
         inter_sorted, sorted_tok, tile_exp, tile_start, tile_count, num_tiles_p,
         d->hidden_size, d->swiglu_limit);
     return true;
@@ -376,7 +384,9 @@ static bool try_launch_w13_all_n(int32_t max_tiles, cudaStream_t cs,
     nvfp4_pf_w13_all_n_kernel<Vec4, IsGeglu, 4><<<g1, 512, kSmem, cs>>>(
         static_cast<const uint8_t*>(d->w13_codes),
         static_cast<const uint8_t*>(d->w13_scales), d->w13_gscales,
-        d->w13_global_scale_host, static_cast<const half*>(d->hidden_states),
+        d->w13_global_scale_host, d->w13_up_gscales,
+        d->w13_up_global_scale_host,
+        static_cast<const half*>(d->hidden_states),
         inter_sorted, sorted_tok, tile_exp, tile_start, tile_count, num_tiles_p,
         d->hidden_size, d->swiglu_limit);
     return true;

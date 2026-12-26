@@ -9,6 +9,10 @@ mod capacity;
 pub mod config;
 mod glimmer_budget;
 pub mod host_kv_budget;
+mod host_kv_fp8;
+pub mod hy41_config;
+mod hy41_scratch;
+pub use hy41_scratch::{HY41_ATTN_SEG_KEYS, HY41_INDEX_SCORE_SCRATCH_BYTES, hy41_prefill_chunk};
 pub mod inkling2_layout;
 pub mod lane;
 mod lane_policy;
@@ -44,6 +48,7 @@ pub use host_kv_budget::{
     HostKvPlan, HostKvTierMode, compact_kv_page_bytes, kv_replica_group_size,
     resolve_dflash2_draft_kv_codec, resolve_mtp_draft_kv_codec,
 };
+pub use hy41_config::Hy41Config;
 pub use inkling2_layout::{Inkling2CacheLayout, LoopBlendSelection};
 pub use lane::{PrefillLanePlan, PrefillLaneTier};
 pub use model_config::{LayerKind, ModelConfig, ModelFamily, QuantScheme};
@@ -65,5 +70,5 @@ pub use state_pool_budget::{
     compute_unified_prefix_state_slots, estimate_prefix_state_slot_bytes,
     probe_safe_host_ram_bytes, resolve_l2_state_pool_budget,
 };
-pub use topology::TopologyConfig;
+pub use topology::{L3DirPath, TopologyConfig};
 pub use vram_budget::{DEFAULT_AUTO_MAX_CONCURRENCY, format_tight_capacity_warning};

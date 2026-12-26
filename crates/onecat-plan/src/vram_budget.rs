@@ -225,7 +225,8 @@ fn evaluate_for_concurrency(
     } else {
         512
     };
-    let mut resolved_chunk = cfg.prefill_chunk.max(1);
+    let host_kv_covers_ctx = crate::host_kv_budget::hy41_host_kv_covers_ctx(model_cfg, config, min_kv_blocks);
+    let mut resolved_chunk = crate::hy41_prefill_chunk(cfg.prefill_chunk, cfg.max_context, host_kv_covers_ctx && model_cfg.family == ModelFamily::Hy41Flash);
     let mut cur = evaluate_single(
         &cfg,
         model_cfg,
@@ -239,7 +240,7 @@ fn evaluate_for_concurrency(
         free_vram_bytes,
         pack_probe,
     );
-    while cur.vram.num_kv_blocks < min_kv_blocks && resolved_chunk > 512 {
+    while cur.vram.num_kv_blocks < min_kv_blocks && resolved_chunk > 512 && !host_kv_covers_ctx {
         let next_chunk = (resolved_chunk / 2).max(512);
         let cand = evaluate_single(
             &cfg,
@@ -492,7 +493,11 @@ fn compute_generic_vram_budget(
     let full_q_dim = (model_cfg.num_attention_heads * model_cfg.head_dim) as f64;
     let full_kv_dim = (model_cfg.num_key_value_heads * model_cfg.head_dim) as f64;
     let full_params_per_layer = h * (q_mult * full_q_dim + 2.0 * full_kv_dim + full_q_dim);
-    let mlp_params_per_layer = if model_cfg.num_experts > 0 {
+    let hy41_linear_bytes = crate::hy41_config::Hy41Config::linear_bytes_per_rank(model_cfg, tp, pp);
+    let is_hy41 = hy41_linear_bytes.is_some();
+    let mlp_params_per_layer = if is_hy41 {
+        0.0
+    } else if model_cfg.num_experts > 0 {
         (model_cfg.num_experts as f64) * 3.0 * h * (model_cfg.moe_intermediate_size as f64)
             + 3.0 * h * (model_cfg.shared_expert_intermediate_size as f64)
     } else {
@@ -501,7 +506,7 @@ fn compute_generic_vram_budget(
     let total_linear_params = n_gdn * gdn_params_per_layer
         + n_full * full_params_per_layer
         + (model_cfg.num_hidden_layers as f64) * mlp_params_per_layer;
-    let sharded_linear_bytes = (total_linear_params / (tp * pp)) * bpe;
+    let sharded_linear_bytes = hy41_linear_bytes.unwrap_or_else(|| (total_linear_params / (tp * pp)) * bpe);
 
     let mtp_weight_bytes = if mtp_steps > 0 {
         if model_cfg.family == ModelFamily::DeepseekV41 {
@@ -530,8 +535,15 @@ fn compute_generic_vram_budget(
     } else {
         0.0
     };
+    // Hy4.1 text-only rest tensors (router/gate, norms, HC, Engram small weights, lookup
+    // tables) are ~0.17 GiB; M1 hybrid packer omits vision/DFly weights from the arena.
+    let hy41_rest_bytes = if is_hy41 { 180.0 * (MIB as f64) } else { 0.0 };
     let formula_weights_bytes =
-        ((embed_and_lm_bytes + sharded_linear_bytes + mtp_weight_bytes + aux_vision_ple_bytes)
+        ((embed_and_lm_bytes
+            + sharded_linear_bytes
+            + mtp_weight_bytes
+            + aux_vision_ple_bytes
+            + hy41_rest_bytes)
             * 1.03)
             .ceil() as u64;
     let estimated_weights_bytes =
@@ -541,7 +553,7 @@ fn compute_generic_vram_budget(
         };
 
     let max_tokens = prefill_chunk.max(config.max_concurrency).max(256) as u64;
-    let inter_local = (model_cfg.intermediate_size / config.tp_size).max(1024) as u64;
+    let inter_local = if is_hy41 { crate::hy41_config::Hy41Config::local_moe_intermediate(model_cfg, config.tp_size) as u64 } else { (model_cfg.intermediate_size / config.tp_size).max(1024) as u64 };
     let h_u64 = model_cfg.hidden_size as u64;
     let act_buffers = max_tokens * (8 * h_u64 + 4 * inter_local) * 2;
     let logits_bytes = (config.max_concurrency.max(16) as u64) * (model_cfg.vocab_size as u64) * 4;

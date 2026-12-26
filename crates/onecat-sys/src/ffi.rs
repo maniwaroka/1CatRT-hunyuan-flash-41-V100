@@ -47,6 +47,7 @@ pub enum OnecatDtype {
     ONECAT_DTYPE_INT4_GPTQ = 12,
     ONECAT_DTYPE_W8A16 = 13,
     ONECAT_DTYPE_GGUF_RAW = 14,
+    ONECAT_DTYPE_HQ8 = 15,
 }
 
 #[repr(C)]
@@ -92,6 +93,7 @@ pub enum OnecatQuantLayout {
     ONECAT_LAYOUT_AWQ_QPN = 7,
     ONECAT_LAYOUT_MARLIN = 8,
     ONECAT_LAYOUT_GGUF_NATIVE = 9,
+    ONECAT_LAYOUT_HQ8_WHT32 = 10,
 }
 
 #[repr(C)]
@@ -3775,6 +3777,8 @@ pub struct OnecatMoeSkinnyNvfp4W13Desc {
     pub w13_qscales: *const c_void,
     pub w13_gscales: *const f32,
     pub w13_global_scale_host: f32,
+    pub w13_up_gscales: *const f32,
+    pub w13_up_global_scale_host: f32,
     pub perm: *const i32,
     pub gids: *const i32,
     pub goff: *const i32,
@@ -3796,6 +3800,8 @@ impl Default for OnecatMoeSkinnyNvfp4W13Desc {
             w13_qscales: std::ptr::null(),
             w13_gscales: std::ptr::null(),
             w13_global_scale_host: 1.0,
+            w13_up_gscales: std::ptr::null(),
+            w13_up_global_scale_host: 0.0,
             perm: std::ptr::null(),
             gids: std::ptr::null(),
             goff: std::ptr::null(),
@@ -3881,6 +3887,8 @@ pub struct OnecatMoeNvfp4GroupedDesc {
     pub w13_scales: *const c_void,
     pub w13_gscales: *const f32,
     pub w13_global_scale_host: f32,
+    pub w13_up_gscales: *const f32,
+    pub w13_up_global_scale_host: f32,
     pub w2_codes: *const c_void,
     pub w2_scales: *const c_void,
     pub w2_gscales: *const f32,
@@ -3912,6 +3920,8 @@ impl Default for OnecatMoeNvfp4GroupedDesc {
             w13_scales: std::ptr::null(),
             w13_gscales: std::ptr::null(),
             w13_global_scale_host: 1.0,
+            w13_up_gscales: std::ptr::null(),
+            w13_up_global_scale_host: 0.0,
             w2_codes: std::ptr::null(),
             w2_scales: std::ptr::null(),
             w2_gscales: std::ptr::null(),
@@ -8338,6 +8348,46 @@ crate::onecat_ffi_dispatch! {
         hidden_size: i32,
         stream: OnecatStream,
     ) -> OnecatStatus;
+    pub fn onecat_hy41_vision_merge_fp16(
+        normed: *const c_void,
+        out: *mut c_void,
+        grid_h: i32,
+        grid_w: i32,
+        hidden: i32,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_vision_rowmap_newline_fp16(
+        cells: *const f32,
+        newline: *const c_void,
+        rows: *mut c_void,
+        oh: i32,
+        ow: i32,
+        hidden: i32,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_rope_tail64_mrope_fp16(
+        x_inout: *mut c_void,
+        cos_sin_cache: *const f32,
+        mrope_table: *const i32,
+        stride: i32,
+        num_tokens: i32,
+        num_heads: i32,
+        head_dim: i32,
+        max_position: i32,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_indexer_pool_mrope_fix_fp16(
+        pooled: *mut c_void,
+        cos_sin_cache: *const f32,
+        mrope_table: *const i32,
+        stride: i32,
+        table_len: i32,
+        delta: i32,
+        max_position: i32,
+        group_start: i32,
+        num_groups: i32,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
 
     // --- trace.h ---
     pub fn onecat_tracer_create(
@@ -8873,5 +8923,809 @@ crate::onecat_ffi_dispatch! {
     pub fn onecat_compiled_step_wait(
         runner: OnecatCompiledRunner,
         out_result: *mut OnecatCompiledStepResult,
+    ) -> OnecatStatus;
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatIhcPreDesc {
+    pub x: *const c_void,
+    pub hc_fn: *const f32,
+    pub hc_base: *const f32,
+    pub hc_scale: *const f32,
+    pub cur: *mut c_void,
+    pub post: *mut f32,
+    pub num_tokens: i32,
+    pub hc_mult: i32,
+    pub hidden_size: i32,
+    pub norm_eps: f32,
+    pub hc_eps: f32,
+    pub hc_magnitude: f32,
+}
+
+impl Default for OnecatIhcPreDesc {
+    fn default() -> Self {
+        Self {
+            x: std::ptr::null(),
+            hc_fn: std::ptr::null(),
+            hc_base: std::ptr::null(),
+            hc_scale: std::ptr::null(),
+            cur: std::ptr::null_mut(),
+            post: std::ptr::null_mut(),
+            num_tokens: 0,
+            hc_mult: 0,
+            hidden_size: 0,
+            norm_eps: 1e-5,
+            hc_eps: 1e-6,
+            hc_magnitude: 2.0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatIhcPostDesc {
+    pub x: *const c_void,
+    pub y: *const c_void,
+    pub post: *const f32,
+    pub x_out: *mut c_void,
+    pub num_tokens: i32,
+    pub hc_mult: i32,
+    pub hidden_size: i32,
+}
+
+impl Default for OnecatIhcPostDesc {
+    fn default() -> Self {
+        Self {
+            x: std::ptr::null(),
+            y: std::ptr::null(),
+            post: std::ptr::null(),
+            x_out: std::ptr::null_mut(),
+            num_tokens: 0,
+            hc_mult: 0,
+            hidden_size: 0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatIhcHeadDesc {
+    pub x: *const c_void,
+    pub hc_fn: *const f32,
+    pub hc_base: *const f32,
+    pub hc_scale: *const f32,
+    pub out: *mut c_void,
+    pub num_tokens: i32,
+    pub hc_mult: i32,
+    pub hidden_size: i32,
+    pub norm_eps: f32,
+    pub hc_eps: f32,
+}
+
+impl Default for OnecatIhcHeadDesc {
+    fn default() -> Self {
+        Self {
+            x: std::ptr::null(),
+            hc_fn: std::ptr::null(),
+            hc_base: std::ptr::null(),
+            hc_scale: std::ptr::null(),
+            out: std::ptr::null_mut(),
+            num_tokens: 0,
+            hc_mult: 0,
+            hidden_size: 0,
+            norm_eps: 1e-5,
+            hc_eps: 1e-6,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatEngramInjectDesc {
+    pub x_inout: *mut c_void,
+    pub kv: *const c_void,
+    pub norm_key: *const c_void,
+    pub norm_query: *const c_void,
+    pub pre_gamma: *const c_void,
+    pub per_hc_scales: *const c_void,
+    pub token_valid: *const f32,
+    pub num_tokens: i32,
+    pub hc_mult: i32,
+    pub hidden_size: i32,
+    pub norm_eps: f32,
+}
+
+impl Default for OnecatEngramInjectDesc {
+    fn default() -> Self {
+        Self {
+            x_inout: std::ptr::null_mut(),
+            kv: std::ptr::null(),
+            norm_key: std::ptr::null(),
+            norm_query: std::ptr::null(),
+            pre_gamma: std::ptr::null(),
+            per_hc_scales: std::ptr::null(),
+            token_valid: std::ptr::null(),
+            num_tokens: 0,
+            hc_mult: 0,
+            hidden_size: 0,
+            norm_eps: 1.1920929e-7,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatMlaSinkAttnDesc {
+    pub q: *const c_void,
+    pub kv_b: *const c_void,
+    pub k_pe: *const c_void,
+    pub sink: *const f32,
+    pub gate_logits: *const c_void,
+    pub out: *mut c_void,
+    pub q_positions: *const i32,
+    pub sel_idx: *const i32,
+    pub sel_count: *const i32,
+    pub num_tokens: i32,
+    pub num_heads: i32,
+    pub kv_len: i32,
+    pub sel_stride: i32,
+    pub qk_nope_dim: i32,
+    pub qk_rope_dim: i32,
+    pub v_head_dim: i32,
+    pub k_pos_offset: i32,
+    pub ring_len: i32,
+    pub window: i32,
+    pub mask_mode: i32,
+    pub scale: f32,
+}
+
+impl Default for OnecatMlaSinkAttnDesc {
+    fn default() -> Self {
+        Self {
+            q: std::ptr::null(),
+            kv_b: std::ptr::null(),
+            k_pe: std::ptr::null(),
+            sink: std::ptr::null(),
+            gate_logits: std::ptr::null(),
+            out: std::ptr::null_mut(),
+            q_positions: std::ptr::null(),
+            sel_idx: std::ptr::null(),
+            sel_count: std::ptr::null(),
+            num_tokens: 0,
+            num_heads: 0,
+            kv_len: 0,
+            sel_stride: 0,
+            qk_nope_dim: 192,
+            qk_rope_dim: 64,
+            v_head_dim: 256,
+            k_pos_offset: 0,
+            ring_len: 0,
+            window: 0,
+            mask_mode: 0,
+            scale: 0.0625,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatHy41KvScatterDesc {
+    pub src: *const c_void,
+    pub slot_mapping: *const i32,
+    pub cache: *mut c_void,
+    pub num_tokens: i32,
+    pub num_slots: i32,
+}
+
+impl Default for OnecatHy41KvScatterDesc {
+    fn default() -> Self {
+        Self {
+            src: std::ptr::null(),
+            slot_mapping: std::ptr::null(),
+            cache: std::ptr::null_mut(),
+            num_tokens: 0,
+            num_slots: 0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatHy41KvGatherDesc {
+    pub cache: *const c_void,
+    pub block_table: *const i32,
+    pub out: *mut c_void,
+    pub block_size: i32,
+    pub seq_len: i32,
+    pub start_pos: i32,
+    pub num_slots: i32,
+}
+
+impl Default for OnecatHy41KvGatherDesc {
+    fn default() -> Self {
+        Self {
+            cache: std::ptr::null(),
+            block_table: std::ptr::null(),
+            out: std::ptr::null_mut(),
+            block_size: 0,
+            seq_len: 0,
+            start_pos: 0,
+            num_slots: 0,
+        }
+    }
+}
+
+
+crate::onecat_ffi_dispatch! {
+    pub fn onecat_ihc_pre_fp16(
+        desc: *const OnecatIhcPreDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_ihc_post_fp16(
+        desc: *const OnecatIhcPostDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_ihc_head_fp16(
+        desc: *const OnecatIhcHeadDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_engram_prepare_rows_fp16(
+        raw_rows: *const u8,
+        head_norms: *const c_void,
+        token_valid: *const i32,
+        out_fp16: *mut c_void,
+        num_tokens: i32,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_engram_inject_fp16(
+        desc: *const OnecatEngramInjectDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_mla_sink_attn_fp16(
+        desc: *const OnecatMlaSinkAttnDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_kv_scatter_fp16(
+        desc: *const OnecatHy41KvScatterDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_kv_gather_fp16(
+        desc: *const OnecatHy41KvGatherDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatHy41IndexerPoolDesc {
+    pub ik: *const c_void,
+    pub w_value: *const f32,
+    pub w_gate: *const f32,
+    pub intra_group_ape: *const f32,
+    pub key_norm: *const f32,
+    pub cos_sin_cache: *const f32,
+    pub pooled: *mut c_void,
+    pub num_groups: i32,
+    pub pool_start_index: i32,
+    pub max_position: i32,
+    pub eps: f32,
+}
+
+impl Default for OnecatHy41IndexerPoolDesc {
+    fn default() -> Self {
+        Self {
+            ik: std::ptr::null(),
+            w_value: std::ptr::null(),
+            w_gate: std::ptr::null(),
+            intra_group_ape: std::ptr::null(),
+            key_norm: std::ptr::null(),
+            cos_sin_cache: std::ptr::null(),
+            pooled: std::ptr::null_mut(),
+            num_groups: 0,
+            pool_start_index: 0,
+            max_position: 0,
+            eps: 1e-5,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatHy41IndexerScoreDesc {
+    pub tmp: *const f32,
+    pub hw: *const f32,
+    pub scores: *mut f32,
+    pub m: i32,
+    pub n: i32,
+    pub head_index: i32,
+    pub hw_scale: f32,
+}
+
+impl Default for OnecatHy41IndexerScoreDesc {
+    fn default() -> Self {
+        Self {
+            tmp: std::ptr::null(),
+            hw: std::ptr::null(),
+            scores: std::ptr::null_mut(),
+            m: 0,
+            n: 0,
+            head_index: 0,
+            hw_scale: 0.022097087,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatHy41IndexerScoreFusedDesc {
+    pub tmp: *const f32,
+    pub hw: *const f32,
+    pub scores: *mut f32,
+    pub num_queries: i32,
+    pub n_pools: i32,
+    pub hw_scale: f32,
+}
+
+impl Default for OnecatHy41IndexerScoreFusedDesc {
+    fn default() -> Self {
+        Self {
+            tmp: std::ptr::null(),
+            hw: std::ptr::null(),
+            scores: std::ptr::null_mut(),
+            num_queries: 0,
+            n_pools: 0,
+            hw_scale: 0.0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatHy41IndexerSelectDesc {
+    pub scores: *const f32,
+    pub positions: *const i32,
+    pub sel_idx: *mut i32,
+    pub sel_count: *mut i32,
+    pub num_queries: i32,
+    pub n_pools: i32,
+    pub max_sel: i32,
+    pub n_top_pool: i32,
+    pub kpool: i32,
+}
+
+impl Default for OnecatHy41IndexerSelectDesc {
+    fn default() -> Self {
+        Self {
+            scores: std::ptr::null(),
+            positions: std::ptr::null(),
+            sel_idx: std::ptr::null_mut(),
+            sel_count: std::ptr::null_mut(),
+            num_queries: 0,
+            n_pools: 0,
+            max_sel: 2048,
+            n_top_pool: 511,
+            kpool: 4,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatHy41KvGatherSparseDesc {
+    pub cache: *const c_void,
+    pub block_table: *const i32,
+    pub positions: *const i32,
+    pub out: *mut c_void,
+    pub count: i32,
+    pub block_size: i32,
+    pub num_slots: i32,
+}
+
+impl Default for OnecatHy41KvGatherSparseDesc {
+    fn default() -> Self {
+        Self {
+            cache: std::ptr::null(),
+            block_table: std::ptr::null(),
+            positions: std::ptr::null(),
+            out: std::ptr::null_mut(),
+            count: 0,
+            block_size: 0,
+            num_slots: 0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatHy41HostKvDesc {
+    /// Device `[num_layers]` pinned UVA Host layer base pointers.
+    pub layer_host_ptrs: *const u64,
+    /// Device `[num_layers]` GPU hot-cache layer base pointers.
+    pub layer_hot_ptrs: *const u64,
+    /// Device `[num_layers * hot_capacity]` hot tags (0 = empty, else `virtual_block + 1`).
+    pub hot_tags: *mut u64,
+    pub num_layers: i32,
+    pub host_pages: i32,
+    pub hot_capacity: i32,
+    pub block_size: i32,
+    pub latent_dim: i32,
+    /// 0 = FP16 host pages, 1 = FP8 E4M3 host pages (hot layers always FP16).
+    pub kv_fp8: i32,
+    /// 0 = off, 1 = HQ8-like-A int8+2xFP16-scale host pages (hot layers always FP16).
+    pub kv_hq8: i32,
+}
+
+impl Default for OnecatHy41HostKvDesc {
+    fn default() -> Self {
+        Self {
+            layer_host_ptrs: std::ptr::null(),
+            layer_hot_ptrs: std::ptr::null(),
+            hot_tags: std::ptr::null_mut(),
+            num_layers: 0,
+            host_pages: 0,
+            hot_capacity: 0,
+            block_size: 0,
+            latent_dim: 0,
+            kv_fp8: 0,
+            kv_hq8: 0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatHy41DflyUnionDesc {
+    pub sel_idx: *const i32,
+    pub sel_count: *const i32,
+    pub union_pos: *mut i32,
+    pub row_idx: *mut i32,
+    pub union_count: *mut i32,
+    pub num_tokens: i32,
+    pub sel_stride: i32,
+    pub u_cap: i32,
+}
+
+impl Default for OnecatHy41DflyUnionDesc {
+    fn default() -> Self {
+        Self {
+            sel_idx: std::ptr::null(),
+            sel_count: std::ptr::null(),
+            union_pos: std::ptr::null_mut(),
+            row_idx: std::ptr::null_mut(),
+            union_count: std::ptr::null_mut(),
+            num_tokens: 0,
+            sel_stride: 0,
+            u_cap: 0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatHq8GemmDesc {
+    /// `[m, k]` FP16 row-major activation.
+    pub input: *const c_void,
+    /// `[n, k]` INT8 row-major HQ8-32M codes.
+    pub codes: *const c_void,
+    /// `[n, k/32]` FP16 row-major per-32-block scales.
+    pub scales: *const c_void,
+    /// Optional `[n]` FP16 bias (`NULL` = none).
+    pub bias: *const c_void,
+    /// `[m, n]` FP16 output (or FP32 when `out_fp32`).
+    pub output: *mut c_void,
+    /// Scratch: `>= m * k * 4` bytes for M<=8 (FP32 staged WHT-32; M=1 fused keeps
+    /// xr in shared memory but still requires this size), `>= m * k * 2` bytes for
+    /// M>8 (FP16 xr, plus optional split-K partial planes inside the same buffer).
+    pub workspace: *mut c_void,
+    pub workspace_bytes: usize,
+    pub m: i32,
+    pub n: i32,
+    pub k: i32,
+    pub out_fp32: bool,
+}
+
+impl Default for OnecatHq8GemmDesc {
+    fn default() -> Self {
+        Self {
+            input: std::ptr::null(),
+            codes: std::ptr::null(),
+            scales: std::ptr::null(),
+            bias: std::ptr::null(),
+            output: std::ptr::null_mut(),
+            workspace: std::ptr::null_mut(),
+            workspace_bytes: 0,
+            m: 0,
+            n: 0,
+            k: 0,
+            out_fp32: false,
+        }
+    }
+}
+
+crate::onecat_ffi_dispatch! {
+    pub fn onecat_hy41_indexer_pool_fp16(
+        desc: *const OnecatHy41IndexerPoolDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_indexer_score_accum_fp32(
+        desc: *const OnecatHy41IndexerScoreDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_indexer_score_fused_fp32(
+        desc: *const OnecatHy41IndexerScoreFusedDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_indexer_select_fp16(
+        desc: *const OnecatHy41IndexerSelectDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_kv_gather_sparse_fp16(
+        desc: *const OnecatHy41KvGatherSparseDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_dfly_union_indices(
+        desc: *const OnecatHy41DflyUnionDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hq8_gemm_fp16(
+        sess: OnecatSession,
+        desc: *const OnecatHq8GemmDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_host_kv_seed(
+        desc: *const OnecatHy41HostKvDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_host_kv_clear_hot(
+        desc: *const OnecatHy41HostKvDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_host_kv_scatter(
+        desc: *const OnecatHy41HostKvDesc,
+        layer: i32,
+        src: *const c_void,
+        slot_mapping: *const i32,
+        num_tokens: i32,
+        allow_hot: i32,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_host_kv_gather(
+        desc: *const OnecatHy41HostKvDesc,
+        layer: i32,
+        block_table: *const i32,
+        out: *mut c_void,
+        seq_len: i32,
+        start_pos: i32,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_host_kv_gather_sparse(
+        desc: *const OnecatHy41HostKvDesc,
+        layer: i32,
+        block_table: *const i32,
+        positions: *const i32,
+        out: *mut c_void,
+        count: i32,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_kv_export_hot_to_fp8_page(
+        desc: *const OnecatHy41HostKvDesc,
+        block_id: i32,
+        dst_host_page: *mut c_void,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_kv_import_fp8_page_to_hot(
+        desc: *const OnecatHy41HostKvDesc,
+        src_host_page: *const c_void,
+        block_id: i32,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_kv_export_hot_to_hq8_page(
+        desc: *const OnecatHy41HostKvDesc,
+        block_id: i32,
+        dst_host_page: *mut c_void,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_kv_import_hq8_page_to_hot(
+        desc: *const OnecatHy41HostKvDesc,
+        block_id: i32,
+        src_host_page: *const c_void,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatMlaSinkAttnPrefillDesc {
+    pub q: *const c_void,
+    pub kv_b: *const c_void,
+    pub k_pe: *const c_void,
+    pub sink: *const f32,
+    pub gate_logits: *const c_void,
+    pub out: *mut c_void,
+    pub q_positions: *const i32,
+    pub sel_idx: *const i32,
+    pub sel_count: *const i32,
+    pub workspace: *mut c_void,
+    pub workspace_bytes: usize,
+    pub num_tokens: i32,
+    pub num_heads: i32,
+    pub kv_len: i32,
+    pub sel_stride: i32,
+    pub qk_nope_dim: i32,
+    pub qk_rope_dim: i32,
+    pub v_head_dim: i32,
+    pub k_pos_offset: i32,
+    pub ring_len: i32,
+    pub window: i32,
+    pub mask_mode: i32,
+    pub scale: f32,
+}
+
+impl Default for OnecatMlaSinkAttnPrefillDesc {
+    fn default() -> Self {
+        Self {
+            q: std::ptr::null(),
+            kv_b: std::ptr::null(),
+            k_pe: std::ptr::null(),
+            sink: std::ptr::null(),
+            gate_logits: std::ptr::null(),
+            out: std::ptr::null_mut(),
+            q_positions: std::ptr::null(),
+            sel_idx: std::ptr::null(),
+            sel_count: std::ptr::null(),
+            workspace: std::ptr::null_mut(),
+            workspace_bytes: 0,
+            num_tokens: 0,
+            num_heads: 0,
+            kv_len: 0,
+            sel_stride: 0,
+            qk_nope_dim: 192,
+            qk_rope_dim: 64,
+            v_head_dim: 256,
+            k_pos_offset: 0,
+            ring_len: 0,
+            window: 0,
+            mask_mode: 0,
+            scale: 0.0625,
+        }
+    }
+}
+
+crate::onecat_ffi_dispatch! {
+    pub fn onecat_hy41_mla_sink_attn_prefill_fp16(
+        desc: *const OnecatMlaSinkAttnPrefillDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatHy41MlaPrefillSegDesc {
+    pub q: *const c_void,
+    pub kv_b: *const c_void,
+    pub k_pe: *const c_void,
+    pub sink: *const f32,
+    pub gate_logits: *const c_void,
+    pub out: *mut c_void,
+    pub q_positions: *const i32,
+    pub sel_idx: *const i32,
+    pub sel_count: *const i32,
+    pub workspace: *mut c_void,
+    pub workspace_bytes: usize,
+    pub num_tokens: i32,
+    pub num_heads: i32,
+    pub kv_len: i32,
+    pub sel_stride: i32,
+    pub qk_nope_dim: i32,
+    pub qk_rope_dim: i32,
+    pub v_head_dim: i32,
+    pub k_pos_offset: i32,
+    pub ring_len: i32,
+    pub window: i32,
+    pub mask_mode: i32,
+    pub scale: f32,
+    pub seg_ml: *mut f32,
+    pub inject_sink: i32,
+}
+
+impl Default for OnecatHy41MlaPrefillSegDesc {
+    fn default() -> Self {
+        Self {
+            q: std::ptr::null(),
+            kv_b: std::ptr::null(),
+            k_pe: std::ptr::null(),
+            sink: std::ptr::null(),
+            gate_logits: std::ptr::null(),
+            out: std::ptr::null_mut(),
+            q_positions: std::ptr::null(),
+            sel_idx: std::ptr::null(),
+            sel_count: std::ptr::null(),
+            workspace: std::ptr::null_mut(),
+            workspace_bytes: 0,
+            num_tokens: 0,
+            num_heads: 0,
+            kv_len: 0,
+            sel_stride: 0,
+            qk_nope_dim: 192,
+            qk_rope_dim: 64,
+            v_head_dim: 256,
+            k_pos_offset: 0,
+            ring_len: 0,
+            window: 0,
+            mask_mode: 2,
+            scale: 0.0625,
+            seg_ml: std::ptr::null_mut(),
+            inject_sink: 1,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatHy41AttnSegAccumDesc {
+    pub acc_o: *mut f32,
+    pub acc_ml: *mut f32,
+    pub seg_o: *const f32,
+    pub seg_ml: *const f32,
+    pub rows: i32,
+    pub heads: i32,
+    pub dim: i32,
+    pub reset: i32,
+}
+
+impl Default for OnecatHy41AttnSegAccumDesc {
+    fn default() -> Self {
+        Self {
+            acc_o: std::ptr::null_mut(),
+            acc_ml: std::ptr::null_mut(),
+            seg_o: std::ptr::null(),
+            seg_ml: std::ptr::null(),
+            rows: 0,
+            heads: 0,
+            dim: 256,
+            reset: 0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct OnecatHy41AttnSegFinalizeDesc {
+    pub acc_o: *const f32,
+    pub acc_ml: *const f32,
+    pub gate_logits: *const u16,
+    pub out: *mut u16,
+    pub rows: i32,
+    pub heads: i32,
+    pub dim: i32,
+}
+
+impl Default for OnecatHy41AttnSegFinalizeDesc {
+    fn default() -> Self {
+        Self {
+            acc_o: std::ptr::null(),
+            acc_ml: std::ptr::null(),
+            gate_logits: std::ptr::null(),
+            out: std::ptr::null_mut(),
+            rows: 0,
+            heads: 0,
+            dim: 256,
+        }
+    }
+}
+
+crate::onecat_ffi_dispatch! {
+    pub fn onecat_hy41_mla_sink_attn_prefill_seg_fp16(
+        desc: *const OnecatHy41MlaPrefillSegDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_attn_seg_accumulate_fp32(
+        desc: *const OnecatHy41AttnSegAccumDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_attn_seg_finalize_fp16(
+        desc: *const OnecatHy41AttnSegFinalizeDesc,
+        stream: OnecatStream,
     ) -> OnecatStatus;
 }

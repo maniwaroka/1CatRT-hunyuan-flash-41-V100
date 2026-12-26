@@ -10,6 +10,7 @@ use super::dsml::DsmlStreamParser;
 use super::gemma4::Gemma4ToolStreamParser;
 use super::glm::GlmToolStreamParser;
 use super::hermes::HermesQwenStreamParser;
+use super::hy41_tools::Hy41ToolStreamParser;
 use super::inkling::InklingToolStreamParser;
 use super::mistral_tools::MistralToolStreamParser;
 use super::muse_glimmer::MuseGlimmerAtemStreamParser;
@@ -28,6 +29,7 @@ pub enum ToolParserKind {
     Mistral,
     MuseGlimmer,
     Glm,
+    Hy41,
 }
 
 /// Incremental tool-call or visible text event emitted while streaming.
@@ -111,6 +113,7 @@ enum ParserInner {
     Mistral(MistralToolStreamParser),
     MuseGlimmer(MuseGlimmerAtemStreamParser),
     Glm(GlmToolStreamParser),
+    Hy41(Hy41ToolStreamParser),
 }
 
 impl ToolCallStreamParser {
@@ -150,6 +153,7 @@ impl ToolCallStreamParser {
                 ParserInner::MuseGlimmer(MuseGlimmerAtemStreamParser::new(true, tool_schemas))
             }
             ToolParserKind::Glm => ParserInner::Glm(GlmToolStreamParser::new(tool_schemas)),
+            ToolParserKind::Hy41 => ParserInner::Hy41(Hy41ToolStreamParser::new(tool_schemas)),
         };
         Self { inner }
     }
@@ -183,6 +187,7 @@ impl ToolCallStreamParser {
             ParserInner::Mistral(p) => p.has_in_flight_tool_call(),
             ParserInner::MuseGlimmer(p) => p.has_in_flight_tool_call(),
             ParserInner::Glm(p) => p.has_in_flight_tool_call(),
+            ParserInner::Hy41(p) => p.has_in_flight_tool_call(),
         }
     }
 
@@ -213,6 +218,7 @@ impl ToolCallStreamParser {
             ParserInner::Mistral(p) => p.push(delta),
             ParserInner::MuseGlimmer(p) => p.push(delta),
             ParserInner::Glm(p) => p.push(delta),
+            ParserInner::Hy41(p) => p.push(delta),
         };
         coalesce_tool_deltas(raw)
     }
@@ -244,6 +250,7 @@ impl ToolCallStreamParser {
             ParserInner::Mistral(p) => p.finish(),
             ParserInner::MuseGlimmer(p) => p.finish(),
             ParserInner::Glm(p) => p.finish(),
+            ParserInner::Hy41(p) => p.finish(),
         };
         coalesce_tool_deltas(raw)
     }
@@ -275,6 +282,7 @@ impl ToolCallStreamParser {
             ParserInner::Mistral(p) => p.finish_truncated(),
             ParserInner::MuseGlimmer(p) => p.finish_truncated(),
             ParserInner::Glm(p) => p.finish_truncated(),
+            ParserInner::Hy41(p) => p.finish_truncated(),
         };
         coalesce_tool_deltas(raw)
     }

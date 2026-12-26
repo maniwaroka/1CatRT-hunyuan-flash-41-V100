@@ -346,3 +346,30 @@ fn test_multi_block_reasoning_reentry_for_gemma4_inkling_and_muse_glimmer() {
     assert_eq!(r, "r1r2");
     assert_eq!(c, "midend");
 }
+
+#[test]
+fn test_hy41_think_style_explicit_and_implicit_duplicate_open() {
+    let (r, c) = run_style_chunks(
+        ReasoningStyle::Hy41Think,
+        &["<think:opensource>", "plan", "</think:opensource>", "answer"],
+        false,
+    );
+    assert_eq!(r, "plan");
+    assert_eq!(c, "answer");
+
+    let (r, c) = run_style_chunks(
+        ReasoningStyle::Hy41Think,
+        &["<think:opensource>", "plan", "</think:opensource>", "answer"],
+        true,
+    );
+    assert_eq!(r, "plan");
+    assert_eq!(c, "answer");
+
+    let (r, c) = run_style_chunks(
+        ReasoningStyle::Hy41Think,
+        &["plan", "</think:opensource>", "answer"],
+        true,
+    );
+    assert_eq!(r, "plan");
+    assert_eq!(c, "answer");
+}

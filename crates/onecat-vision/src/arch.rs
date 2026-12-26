@@ -15,13 +15,22 @@ pub enum VisionArch {
     Inkling2,
     MistralPixtral,
     MuseGlimmer,
+    /// Tencent Hy4.1-flash (`hy_v4_flash`) SigLIP-shaped ViT + rmsnorm MLP adapter with
+    /// row-major patches, a per-row learned `image_newline` column and 3D interleaved MRoPE.
+    HyV41,
 }
 
 impl VisionArch {
     /// Detects the vision adapter architecture from HuggingFace `model_type` or `architectures`.
     pub fn from_model_hint(hint: &str) -> Self {
         let lower = hint.to_ascii_lowercase();
-        if lower.contains("muse_glimmer") || lower.contains("museglimmer") {
+        if lower.contains("hy_v4_flash")
+            || lower.contains("hy_v4")
+            || lower.contains("hyv4")
+            || lower.contains("hy41")
+        {
+            Self::HyV41
+        } else if lower.contains("muse_glimmer") || lower.contains("museglimmer") {
             Self::MuseGlimmer
         } else if lower.contains("mistral5")
             || lower.contains("nemochonk")
@@ -53,6 +62,24 @@ impl VisionArch {
                 .is_some_and(|m| m.eq_ignore_ascii_case("mistral5"))
         {
             return Self::MistralPixtral;
+        }
+        if root
+            .get("model_type")
+            .and_then(Value::as_str)
+            .is_some_and(|m| m.eq_ignore_ascii_case("hy_v4_flash") || m.eq_ignore_ascii_case("hy_v4"))
+            || root
+                .get("text_config")
+                .and_then(|t| t.get("model_type"))
+                .and_then(Value::as_str)
+                .is_some_and(|m| m.eq_ignore_ascii_case("hy_v4_flash"))
+            || root
+                .get("architectures")
+                .and_then(Value::as_array)
+                .and_then(|a| a.first())
+                .and_then(Value::as_str)
+                .is_some_and(|a| a.to_ascii_lowercase().contains("hyv4"))
+        {
+            return Self::HyV41;
         }
         if let Some(vt) = root
             .get("vision_config")
@@ -87,6 +114,7 @@ impl VisionArch {
             Self::Inkling2 => "inkling2_vision",
             Self::MistralPixtral => "mistral_pixtral",
             Self::MuseGlimmer => "muse_glimmer_vision",
+            Self::HyV41 => "hy_v4_flash",
         }
     }
 }
@@ -196,6 +224,20 @@ impl VisionAdapterConfig {
                 mrope_section: [0, 0, 0],
                 merge_grouped_patches: false,
             },
+            VisionArch::HyV41 => Self {
+                arch,
+                patch_size: 16,
+                temporal_patch_size: 1,
+                merge_size: 2,
+                min_pixels: 4096,
+                max_pixels: 4_194_304,
+                image_mean: [0.5, 0.5, 0.5],
+                image_std: [0.5, 0.5, 0.5],
+                use_mrope_3d: true,
+                interleaved_mrope: true,
+                mrope_section: [12, 10, 10],
+                merge_grouped_patches: false,
+            },
         }
     }
 
@@ -209,6 +251,42 @@ impl VisionAdapterConfig {
             return cfg;
         }
         let text = root.get("text_config").unwrap_or(root);
+        if arch == VisionArch::HyV41 {
+            // Hy4.1 stores its MRoPE layout under both per-layer rope_parameters entries
+            // (`sliding_attention` / `deepseek_sparse_attention`): [12, 10, 10] interleaved.
+            let parse_section = |v: &Value| -> Option<[i32; 3]> {
+                let s = v.get("mrope_section")?.as_array()?;
+                if s.len() != 3 {
+                    return None;
+                }
+                Some([
+                    s[0].as_i64()? as i32,
+                    s[1].as_i64()? as i32,
+                    s[2].as_i64()? as i32,
+                ])
+            };
+            let nested = text
+                .get("rope_parameters")
+                .and_then(Value::as_object)
+                .and_then(|m| m.values().find_map(parse_section));
+            if let Some(sec) = nested
+                && sec[0] + sec[1] + sec[2] == (rotary_dim / 2) as i32
+            {
+                cfg.mrope_section = sec;
+            }
+            cfg.interleaved_mrope = text
+                .get("rope_parameters")
+                .and_then(Value::as_object)
+                .and_then(|m| {
+                    m.values().find_map(|v| {
+                        v.get("mrope_interleaved")
+                            .or_else(|| v.get("interleaved_mrope"))
+                            .and_then(Value::as_bool)
+                    })
+                })
+                .unwrap_or(true);
+            return cfg;
+        }
         let rope_params = text
             .get("rope_parameters")
             .or_else(|| text.get("rope_scaling"))
@@ -337,5 +415,26 @@ mod tests {
         );
         assert!(qwen3vl.use_mrope_3d && qwen3vl.interleaved_mrope);
         assert_eq!(qwen3vl.mrope_section, [24, 20, 20]);
+
+        let hy41 = VisionAdapterConfig::from_config_json(
+            &json!({
+                "model_type": "hy_v4_flash",
+                "architectures": ["HYV4FlashForConditionalGeneration"],
+                "vision_config": {"model_type": "hy_v4_flash", "patch_size": 16, "spatial_merge_size": 2},
+                "text_config": {"rope_parameters": {"deepseek_sparse_attention": {
+                    "mrope_section": [12, 10, 10], "mrope_interleaved": true
+                }}}
+            }),
+            64,
+        );
+        assert_eq!(hy41.arch, VisionArch::HyV41);
+        assert!(hy41.use_mrope_3d && hy41.interleaved_mrope);
+        assert_eq!(hy41.mrope_section, [12, 10, 10]);
+        assert_eq!(hy41.patch_size, 16);
+        assert_eq!(hy41.merge_size, 2);
+        assert_eq!(hy41.min_pixels, 4096);
+        assert_eq!(hy41.max_pixels, 4_194_304);
+        assert!(!hy41.merge_grouped_patches);
+        assert_eq!(VisionArch::from_config_json(&json!({"model_type": "hy_v4_flash"})), VisionArch::HyV41);
     }
 }

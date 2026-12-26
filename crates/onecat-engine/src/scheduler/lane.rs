@@ -292,6 +292,7 @@ impl ContinuousScheduler {
                 && job.mtp_slot >= 0
                 && job.computed_tokens > 0,
             pending_gdn_restore: job.pending_gdn_restore,
+            pending_l3_load: None,
             restored_prefix_hash: job.restored_prefix_hash,
             checkpoint_targets: job.checkpoint_targets,
             periodic_checkpoints: job.periodic_checkpoints,

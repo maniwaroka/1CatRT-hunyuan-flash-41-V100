@@ -159,6 +159,24 @@ impl ModelFamily {
                 supports_l2_hicache: true,
                 supports_l2_state_offload: true,
             },
+            Self::Hy41Flash => ModelCapabilities {
+                supports_dynamic_k: false,
+                supports_decode_lookahead: false,
+                uses_physical_kv_positions: false,
+                supports_decode_graph_with_rope_deltas: true,
+                supports_pipeline_parallel: false,
+                // M1.5 IndexPool pooled keys + incomplete-group tail live outside the KV blocks;
+                // a prefix hit above the 2048-token causal limit must restore them.
+                has_non_gdn_recurrent_prefix_state: true,
+                extra_eos_token_ids: &[],
+                uses_deepseek_prompt_format: false,
+                bos_prefix: None,
+                fixed_kv_codec: None,
+                // Hy4.1 has an Active Host KV tier (latent KV offload) selected via --hicache-gb;
+                // prefix snapshots stay in the runner's internal host store (no L2 state slab).
+                supports_l2_hicache: true,
+                supports_l2_state_offload: false,
+            },
         }
     }
 
@@ -314,6 +332,9 @@ impl ModelConfig {
             ModelFamily::DeepseekV41 => PrefixStateKind::Recurrent,
             ModelFamily::MuseGlimmer => PrefixStateKind::SlidingWindow,
             ModelFamily::Inkling2 => PrefixStateKind::HybridRecurrentAndSwa,
+            // Static classification; `has_prefix_state_at` / `estimate_prefix_state_slot_bytes`
+            // only activate it when the resolved context exceeds the IndexPool causal limit.
+            ModelFamily::Hy41Flash => PrefixStateKind::Recurrent,
         }
     }
 
@@ -323,6 +344,19 @@ impl ModelConfig {
     #[inline]
     pub fn has_recurrent_prefix_state(&self) -> bool {
         self.num_gdn_layers() > 0 || self.family.has_non_gdn_recurrent_prefix_state()
+    }
+
+    /// Returns `true` when a prefix hit at the resolved `max_context` must restore per-sequence
+    /// state kept outside the KV blocks. Hy4.1-flash only allocates its M1.5 IndexPool state
+    /// (and therefore only needs snapshots) above the 2048-token causal attention limit; below
+    /// that it keeps the pure-attention radix path with arbitrary block-aligned prefix reuse.
+    #[inline]
+    pub fn has_prefix_state_at(&self, max_context: usize) -> bool {
+        self.num_gdn_layers() > 0
+            || match self.family {
+                ModelFamily::Hy41Flash => max_context > crate::hy41_config::HY41_INDEX_CAUSAL_LIMIT,
+                _ => self.family.has_non_gdn_recurrent_prefix_state(),
+            }
     }
 }
 

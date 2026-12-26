@@ -1,0 +1,18 @@
+# 1CatRT + Hy4.1-flash service image.
+# Build context: a directory containing the compiled `onecat` binary and
+# `lib1cat_sm70.so`.  See hy41/docs/USAGE.md for building both from source.
+ARG BASE_IMAGE=nvidia/cuda:12.8.1-runtime-ubuntu24.04
+FROM ${BASE_IMAGE}
+
+LABEL org.opencontainers.image.title="1CatRT Hy4.1-flash (SM70)" \
+      org.opencontainers.image.version="2.1.0-hy41" \
+      org.opencontainers.image.source="https://github.com/1CatAI/1CatRT"
+
+RUN install -d -m 0755 /opt/hy41
+COPY onecat /opt/hy41/onecat
+COPY lib1cat_sm70.so /opt/hy41/lib1cat_sm70.so
+ENV LD_LIBRARY_PATH=/opt/hy41 \
+    ONECAT_SM70_LIB_DIR=/opt/hy41
+EXPOSE 18000
+ENTRYPOINT ["/bin/sh","-c","ulimit -c 0; exec /opt/hy41/onecat \"$@\"","onecat"]
+CMD ["--version"]

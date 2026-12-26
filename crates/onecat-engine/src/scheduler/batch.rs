@@ -34,6 +34,8 @@ impl ContinuousScheduler {
         let mut has_mrope = false;
         let mut restore_gdn_copies = Vec::new();
         let mut save_gdn_copies = Vec::new();
+        let mut l3_loads = Vec::new();
+        let mut l3_saves = Vec::new();
         let mut split_save = None;
         let mut pinned_restore_hashes = Vec::new();
         let mut pending_gdn_saves = Vec::new();
@@ -187,6 +189,9 @@ impl ContinuousScheduler {
                     restore_gdn_copies.push((src_prefix_slot, seq.gdn_slot));
                     pinned_restore_hashes.push(pin_hash);
                     seq.needs_gdn_reset = false;
+                    if let Some(load) = seq.pending_l3_load.take() {
+                        l3_loads.push(load);
+                    }
                 } else if seq.needs_gdn_reset {
                     reset_state_slots.push(seq.gdn_slot);
                     seq.needs_gdn_reset = false;
@@ -244,6 +249,7 @@ impl ContinuousScheduler {
             }
 
             if self.tail_snapshots {
+                let l3_pending_before = pending_gdn_saves.len();
                 self.plan_prompt_tail_saves(
                     idx,
                     start,
@@ -251,11 +257,30 @@ impl ContinuousScheduler {
                     &mut pending_gdn_saves,
                     &mut deferred_tail_saves,
                 );
+                let _ = l3_pending_before;
             } else {
+                let l3_pending_before = pending_gdn_saves.len();
                 if let Some(target) = passed {
                     split_save = self.plan_split_save(idx, start, target, &mut pending_gdn_saves);
                 }
                 self.maybe_plan_gdn_save(idx, end, &mut save_gdn_copies, &mut pending_gdn_saves);
+                let bt = self.kv_pool.block_table(seq_id).unwrap_or(&[]).to_vec();
+                if self.l3_cfg.is_some() {
+                    let new_saves: Vec<(u64, usize, i32, u64, onecat_kv::CheckpointTier)> =
+                        pending_gdn_saves[l3_pending_before..].to_vec();
+                    for (sid, token_count, dst_slot, hash, tier) in new_saves {
+                        if sid == seq_id
+                            && tier == onecat_kv::CheckpointTier::Endpoint
+                            && let Some(plan) =
+                                self.plan_l3_save(hash, token_count, dst_slot, &bt)
+                        {
+                            l3_saves.push(plan);
+                        }
+                    }
+                }
+                max_blocks = max_blocks.max(bt.len());
+                block_tables_tmp.push(bt);
+                continue;
             }
             let bt = self.kv_pool.block_table(seq_id).unwrap_or(&[]).to_vec();
             max_blocks = max_blocks.max(bt.len());
@@ -322,6 +347,8 @@ impl ContinuousScheduler {
             tail_saves: self.take_tail_saves(),
             hicache_evict_ops,
             hicache_prefetch_ops,
+            l3_loads,
+            l3_saves,
             state_l2_demote_ops,
             state_l2_promote_ops,
             pinned_restore_hashes,
@@ -569,6 +596,8 @@ impl ContinuousScheduler {
             tail_saves: self.take_tail_saves(),
             hicache_evict_ops,
             hicache_prefetch_ops,
+            l3_loads: Vec::new(),
+            l3_saves: Vec::new(),
             state_l2_demote_ops,
             state_l2_promote_ops,
             pinned_restore_hashes: Vec::new(),
@@ -753,6 +782,8 @@ impl ContinuousScheduler {
             tail_saves: self.take_tail_saves(),
             hicache_evict_ops,
             hicache_prefetch_ops,
+            l3_loads: Vec::new(),
+            l3_saves: Vec::new(),
             state_l2_demote_ops,
             state_l2_promote_ops,
             pinned_restore_hashes: Vec::new(),

@@ -135,7 +135,9 @@ pub(crate) fn resolve_model_and_pack(
         embed_from: overlays.embed_from,
         mmproj: overlays.mmproj,
         prepack_qpn2: overlays.prepack_qpn2,
+        include_dfly: false,
         dedup_replicated: true,
+        hy41_dense_mode: onecat_weights::Hy41DenseMode::Hq8,
     };
     let resolved_pack =
         resolve_or_prepare_pack_dir_with_options(model, explicit_pack_dir, cache_dir, &opts)?;
@@ -177,6 +179,8 @@ pub(crate) struct PackCliArgs {
     pub(crate) embed_from: Option<PathBuf>,
     pub(crate) mmproj: Option<PathBuf>,
     pub(crate) qpn2: bool,
+    pub(crate) dense_mode: onecat_weights::Hy41DenseMode,
+    pub(crate) include_dfly: bool,
     pub(crate) dedup_replicated: bool,
     pub(crate) refresh_tokenizer: bool,
 }
@@ -224,7 +228,9 @@ pub(crate) fn run_pack(args: PackCliArgs) -> Result<()> {
                 embed_from: args.embed_from,
                 mmproj: args.mmproj,
                 prepack_qpn2: args.qpn2,
+                include_dfly: args.include_dfly,
                 dedup_replicated: args.dedup_replicated,
+                hy41_dense_mode: args.dense_mode,
             },
         )?,
         SourceFormat::Gguf => pack_gguf_to_onecw_with_sidecars(
@@ -508,6 +514,7 @@ mod tests {
             embed_from: None,
             mmproj: None,
             qpn2: false,
+            dense_mode: onecat_weights::Hy41DenseMode::Hq8,
             dedup_replicated: true,
             refresh_tokenizer: true,
         }

@@ -528,6 +528,31 @@ fn expand_single_media_item(
         eff.min_pixels,
         eff.max_pixels,
     )?;
+    if eff.arch == VisionArch::HyV41 {
+        anyhow::ensure!(
+            !is_video,
+            "video input is not supported for this model; send pictures"
+        );
+        // Hy4.1-flash: every merged row ends with one learned `image_newline` cell; all
+        // `rows * (cols + 1)` cells are emitted as image_pad tokens (120120). The learned
+        // newline vector is appended to the projected image rows by the vision encoder.
+        let rows = g.merged_h;
+        let cols = g.merged_w;
+        let n_tok = rows
+            .checked_mul(cols + 1)
+            .context("Hy4.1 vision token count overflow")?;
+        let gthw = [1i32, rows as i32, cols as i32];
+        let chash = salt_content_hash(base_hash, g.width, g.height, gthw);
+        let toff = push_vision_span(prompt_tokens, eff, n_tok);
+        let mut v = VisionImageInput::new(
+            resize_if_needed(frames.remove(0), g.height, g.width)?,
+            chash,
+            toff,
+            n_tok,
+        );
+        v.grid_thw = Some(gthw);
+        return Ok((v, gthw));
+    }
     let grid_t = if is_video {
         frames.len().div_ceil(eff.temporal_patch_size.max(1))
     } else {

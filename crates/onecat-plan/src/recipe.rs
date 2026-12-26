@@ -134,15 +134,22 @@ impl ModelRecipe {
     pub fn from_model_config(cfg: &ModelConfig) -> Self {
         let mut blocks = Vec::with_capacity(cfg.num_hidden_layers * 3 + 4);
         let is_v41 = cfg.family == ModelFamily::DeepseekV41;
+        let is_hy41 = cfg.family == ModelFamily::Hy41Flash;
 
-        let engram_layers = if is_v41 { vec![1, 14] } else { Vec::new() };
+        let engram_layers = if is_v41 {
+            vec![1, 14]
+        } else if let Some(h) = cfg.hy41.as_ref() {
+            h.engram_layers_0based.clone()
+        } else {
+            Vec::new()
+        };
         blocks.push(MacroBlockDesc::EmbedEngram {
             vocab_size: cfg.vocab_size,
             hidden_size: cfg.hidden_size,
             engram_layers,
         });
 
-        let residual_kind = if is_v41 {
+        let residual_kind = if is_v41 || is_hy41 {
             ResidualKind::MhcFourStream
         } else if cfg.wide_residual_streams > 1 {
             ResidualKind::WideResidual
@@ -151,7 +158,7 @@ impl ModelRecipe {
         } else {
             ResidualKind::StandardRmsNorm
         };
-        let num_streams = if is_v41 {
+        let num_streams = if is_v41 || is_hy41 {
             4
         } else {
             cfg.wide_residual_streams.max(1)
@@ -177,7 +184,26 @@ impl ModelRecipe {
                     });
                 }
                 LayerKind::MlaAttention => {
-                    let (kv_group_id, idx_group_id, swa_win, attn_kind) = if is_v41 {
+                    let (kv_group_id, idx_group_id, swa_win, attn_kind) = if is_hy41 {
+                        let h = cfg.hy41.as_ref();
+                        let is_dsa = h
+                            .and_then(|h| h.layer_is_dsa.get(layer_idx).copied())
+                            .unwrap_or(true);
+                        let (kind, win) = if is_dsa {
+                            (AttentionKind::MlaSparseIdx, 0usize)
+                        } else {
+                            (
+                                AttentionKind::Swa,
+                                h.map_or(512, |h| h.sliding_window),
+                            )
+                        };
+                        (
+                            layer_idx as i32,
+                            if is_dsa { layer_idx as i32 } else { -1 },
+                            win,
+                            kind,
+                        )
+                    } else if is_v41 {
                         let kv_g = match layer_idx {
                             0..=1 => -1,
                             2..=7 => 0,
@@ -205,19 +231,57 @@ impl ModelRecipe {
                     } else {
                         (layer_idx as i32, -1, 0, AttentionKind::Mla)
                     };
+                    let q_heads = if is_hy41 {
+                        cfg.hy41.as_ref().map_or(cfg.num_attention_heads, |h| {
+                            if h.layer_is_swa.get(layer_idx).copied().unwrap_or(false) {
+                                h.swa_num_heads
+                            } else {
+                                h.dsa_num_heads
+                            }
+                        })
+                    } else {
+                        cfg.num_attention_heads
+                    };
+                    let layer_rope_theta = if is_hy41 {
+                        cfg.hy41.as_ref().map_or(cfg.rope_theta, |h| {
+                            if h.layer_is_swa.get(layer_idx).copied().unwrap_or(false) {
+                                h.rope_theta_swa
+                            } else {
+                                h.rope_theta_dsa
+                            }
+                        })
+                    } else {
+                        cfg.rope_theta
+                    };
                     blocks.push(MacroBlockDesc::PagedAttention {
                         layer_idx,
                         attn_kind,
-                        num_q_heads: cfg.num_attention_heads,
-                        num_kv_heads: cfg.num_key_value_heads.max(1),
-                        head_dim: cfg.head_dim,
-                        rotary_dim: cfg.rotary_dim,
-                        rope_theta: cfg.rope_theta,
+                        num_q_heads: q_heads,
+                        num_kv_heads: if is_hy41 { q_heads } else { cfg.num_key_value_heads.max(1) },
+                        head_dim: if is_hy41 {
+                            cfg.hy41.as_ref().map_or(cfg.head_dim, |h| h.qk_head_dim)
+                        } else {
+                            cfg.head_dim
+                        },
+                        rotary_dim: if is_hy41 {
+                            cfg.hy41
+                                .as_ref()
+                                .map_or(cfg.rotary_dim, |h| h.qk_rope_head_dim)
+                        } else {
+                            cfg.rotary_dim
+                        },
+                        rope_theta: layer_rope_theta,
                         yarn_factor: cfg.yarn_factor,
                         sliding_window: swa_win,
                         kv_group_id,
                         idx_group_id,
-                        idx_topk: if is_v41 { 512 } else { cfg.dsa_topk },
+                        idx_topk: if is_v41 {
+                            512
+                        } else if is_hy41 {
+                            cfg.hy41.as_ref().map_or(cfg.dsa_topk, |h| h.index_topk)
+                        } else {
+                            cfg.dsa_topk
+                        },
                     });
                 }
                 LayerKind::QsaAttention => {
@@ -261,7 +325,15 @@ impl ModelRecipe {
                 rms_eps: cfg.rms_norm_eps,
             });
 
-            if cfg.num_experts > 1 {
+            let layer_is_moe = if is_hy41 {
+                cfg.hy41
+                    .as_ref()
+                    .and_then(|h| h.mlp_is_moe.get(layer_idx).copied())
+                    .unwrap_or(layer_idx > 0)
+            } else {
+                cfg.num_experts > 1
+            };
+            if layer_is_moe {
                 blocks.push(MacroBlockDesc::FusedMoe {
                     layer_idx,
                     hidden_size: cfg.hidden_size,
@@ -271,7 +343,15 @@ impl ModelRecipe {
                     top_k: cfg.num_experts_per_tok,
                     quant: cfg.quant_scheme,
                     norm_topk_prob: cfg.norm_topk_prob,
-                    routed_scale: if is_v41 { 1.5 } else { cfg.moe_routed_scale },
+                    routed_scale: if is_v41 {
+                        1.5
+                    } else if is_hy41 {
+                        cfg.hy41
+                            .as_ref()
+                            .map_or(cfg.moe_routed_scale, |h| h.routed_scaling_factor)
+                    } else {
+                        cfg.moe_routed_scale
+                    },
                 });
             } else {
                 blocks.push(MacroBlockDesc::DenseFfn {
@@ -285,6 +365,10 @@ impl ModelRecipe {
 
         let (draft_kind, draft_layers, max_k) = if is_v41 {
             (SpecDraftKind::DSpark, 3, 5)
+        } else if is_hy41 {
+            // DFly2.1 is an embedded draft model (not a separate DFlash2 checkpoint);
+            // it is intentionally omitted in the M0 config skeleton.
+            (SpecDraftKind::None, 0, 0)
         } else if cfg.has_dflash2 {
             (SpecDraftKind::DFlash2, 5, 7)
         } else if cfg.mtp_num_hidden_layers > 0 {

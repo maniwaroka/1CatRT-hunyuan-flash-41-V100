@@ -89,6 +89,7 @@ pub struct OnecwWriter {
     replicated_bytes: u64,
     file_data_offset_in_arena: u64,
     in_replicated_phase: bool,
+    extra_flags: u32,
     tensors: Vec<OnecwTensorMeta>,
 }
 
@@ -183,6 +184,7 @@ impl OnecwWriter {
             replicated_bytes: 0,
             file_data_offset_in_arena: 0,
             in_replicated_phase: true,
+            extra_flags: 0,
             tensors: Vec::new(),
         })
     }
@@ -201,6 +203,13 @@ impl OnecwWriter {
     #[inline]
     pub fn tensor_count(&self) -> usize {
         self.tensors.len()
+    }
+
+    /// Adds a pack-level `OnecwHeader::flags` bit (e.g. `ONECW_FLAG_HQ8_DENSE`) to the
+    /// header written by `finish()`.
+    #[inline]
+    pub fn add_header_flag(&mut self, flag: u32) {
+        self.extra_flags |= flag;
     }
 
     /// Appends one tensor entry (256B aligned in arena & file).
@@ -327,7 +336,7 @@ impl OnecwWriter {
             .into_inner()
             .map_err(|e| anyhow::anyhow!("failed flushing .1cw writer: {}", e.error()))?;
 
-        let mut flags = 0u32;
+        let mut flags = self.extra_flags;
         if self.dedup_replicated {
             flags |= ONECW_FLAG_REPLICATED_OMITTED;
         }

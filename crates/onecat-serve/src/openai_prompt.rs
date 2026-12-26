@@ -335,12 +335,30 @@ pub(crate) fn prepare_chat_prompt(
         input.reasoning_effort.as_deref(),
         input.chat_template_kwargs.as_ref(),
     );
+    // Hy4.1's HF template accepts only `reasoning_effort` values `high` / `no_think`
+    // (the variable must be defined; `None`/null fails the template). Normalize the
+    // standard OpenAI reasoning controls for this family so the official prompt always
+    // renders and reasoning is split from content consistently.
+    let hy41_reasoning_effort;
+    let reasoning_effort = if parser_family == ParserFamily::Hy41 {
+        let is_off = enable_thinking == Some(false)
+            || input.reasoning_effort.as_deref().is_some_and(|e| {
+                matches!(
+                    e.to_ascii_lowercase().as_str(),
+                    "none" | "off" | "no_think" | "disabled"
+                )
+            });
+        hy41_reasoning_effort = if is_off { "no_think" } else { "high" };
+        Some(hy41_reasoning_effort)
+    } else {
+        input.reasoning_effort.as_deref()
+    };
     let rendered = chat_renderer.render(
         &tmpl_msgs,
         &RenderOptions {
             add_generation_prompt: input.add_generation_prompt,
             enable_thinking,
-            reasoning_effort: input.reasoning_effort.as_deref(),
+            reasoning_effort,
             tools: tool_choice.template_tools(tools_slice),
             extra_kwargs: input.chat_template_kwargs.as_ref(),
         },
@@ -554,6 +572,7 @@ pub(crate) fn resolve_reasoning_parse(
                     | ParserFamily::Inkling2
                     | ParserFamily::Mistral5
                     | ParserFamily::MuseGlimmer
+                    | ParserFamily::Hy41
             ),
         implicit_thinking: opened_by_prompt || (requested && rendered.implicit_thinking),
     }

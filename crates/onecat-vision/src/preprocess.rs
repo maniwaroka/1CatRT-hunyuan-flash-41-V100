@@ -116,8 +116,9 @@ pub fn smart_resize_grid(
         .checked_mul(merge_size)
         .context("factor overflow")?;
     let (f, hf, wf) = (factor as f64, h as f64, w as f64);
-    let mut h_bar = ((hf / f).round() as usize).max(1) * factor;
-    let mut w_bar = ((wf / f).round() as usize).max(1) * factor;
+    // Python `round()` is round-half-to-even (official Hy4.1 / Qwen processors).
+    let mut h_bar = ((hf / f).round_ties_even() as usize).max(1) * factor;
+    let mut w_bar = ((wf / f).round_ties_even() as usize).max(1) * factor;
 
     let area = (h_bar as u128) * (w_bar as u128);
     if area > max_pixels as u128 {

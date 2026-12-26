@@ -7,7 +7,10 @@ pub mod block_pool;
 pub mod dp_radix;
 pub mod hicache;
 mod hicache_pool;
+pub mod l3_disk;
+pub mod l3_format;
 pub mod l3_nvme;
+pub mod l3_pool;
 mod pd_reserve;
 mod prefix_policy;
 pub mod prefix_state;
@@ -26,6 +29,16 @@ pub use hicache::{
     HiCacheEvictOp, HiCacheMetrics, HiCachePrefetchOp, L2HostHiCache, PrefixL2Match,
 };
 pub use l3_nvme::{L3NvmeDemoteOp, L3NvmeKvCache, L3NvmeMetrics, L3NvmePromoteOp};
+pub use l3_disk::{
+    L3DiskCache, L3LoadPlan, L3PrefixMetrics, L3ResolvedEntry, L3SavePlan, L3StoreConfig,
+    L3WriteRequest, L3WriteReservation,
+};
+pub use l3_format::{
+    L3_DISK_FORMAT_VERSION, L3_DISK_FORMAT_VERSION_LEGACY, L3EntryMeta, L3_FLAG_KV_SHARED,
+    L3_FLAG_STATE_SHARED, L3RankSum, L3_SUM_FILE_BYTES, Xxh64, hash_file, l3_entry_bytes,
+    l3_entry_bytes_for, l3_entry_dir, l3_kv_rank_path, l3_meta_file_bytes, l3_state_rank_path,
+    l3_sum_rank_path, l3_tmp_dir, read_rank_sum, write_rank_sum, xxh64,
+};
 pub use pd_reserve::RemoteReserveResult;
 pub use prefix_state::{
     CheckpointTier, DetachedStateEviction, HybridCacheTierMetrics, HybridCheckpointLevel,

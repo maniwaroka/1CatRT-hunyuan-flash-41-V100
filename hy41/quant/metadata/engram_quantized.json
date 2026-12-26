@@ -1,0 +1,131 @@
+{
+ "format": "hy41-engram-int8-row-v1",
+ "row_bytes": 100,
+ "row_dim": 96,
+ "row_layout": "f32 scale (amax/127), then 96 int8 codes",
+ "rows": 660006416,
+ "bytes": 66000641600,
+ "module_order": [
+  1,
+  11,
+  21,
+  31
+ ],
+ "tables": [
+  {
+   "module": 0,
+   "layer": 1,
+   "key": "model.layers.1.engram_layer.multi_head_embedding.embedding.weight",
+   "rows": 164994380,
+   "shard": "model-00102-of-00132.safetensors",
+   "source": "model-00102-of-00132.safetensors",
+   "data_off": 152,
+   "dst_off": 0,
+   "done": true,
+   "shard_size": 31678921112
+  },
+  {
+   "module": 1,
+   "layer": 11,
+   "key": "model.layers.11.engram_layer.multi_head_embedding.embedding.weight",
+   "rows": 164999008,
+   "shard": "model-00072-of-00132.safetensors",
+   "source": "model-00072-of-00132.safetensors",
+   "data_off": 152,
+   "dst_off": 16499438000,
+   "done": true,
+   "shard_size": 31679809688
+  },
+  {
+   "module": 2,
+   "layer": 21,
+   "key": "model.layers.21.engram_layer.multi_head_embedding.embedding.weight",
+   "rows": 165004086,
+   "shard": "model-00040-of-00132.safetensors",
+   "source": "model-00040-of-00132.safetensors",
+   "data_off": 152,
+   "dst_off": 32999338800,
+   "done": true,
+   "shard_size": 31680784664
+  },
+  {
+   "module": 3,
+   "layer": 31,
+   "key": "model.layers.31.engram_layer.multi_head_embedding.embedding.weight",
+   "rows": 165008942,
+   "shard": "model-00001-of-00132.safetensors",
+   "source": "model-00001-of-00132.safetensors",
+   "data_off": 152,
+   "dst_off": 49499747400,
+   "done": true,
+   "shard_size": 31681717016
+  }
+ ],
+ "sha256": "f31a999c0b71f15284b632917b59f5357a1413b34e660020477f0ed15f64e410",
+ "validation": [
+  {
+   "layer": 1,
+   "row": 0,
+   "nrmse": 0.007448766843462471
+  },
+  {
+   "layer": 1,
+   "row": 82497190,
+   "nrmse": 0.006792767326648341
+  },
+  {
+   "layer": 1,
+   "row": 164994379,
+   "nrmse": 0.00799650783478618
+  },
+  {
+   "layer": 11,
+   "row": 0,
+   "nrmse": 0.008037017100926159
+  },
+  {
+   "layer": 11,
+   "row": 82499504,
+   "nrmse": 0.005946532971692601
+  },
+  {
+   "layer": 11,
+   "row": 164999007,
+   "nrmse": 0.0067649101079671325
+  },
+  {
+   "layer": 21,
+   "row": 0,
+   "nrmse": 0.0056030442883045
+  },
+  {
+   "layer": 21,
+   "row": 82502043,
+   "nrmse": 0.006111792065085314
+  },
+  {
+   "layer": 21,
+   "row": 165004085,
+   "nrmse": 0.005815408082827957
+  },
+  {
+   "layer": 31,
+   "row": 0,
+   "nrmse": 0.0061076357185609964
+  },
+  {
+   "layer": 31,
+   "row": 82504471,
+   "nrmse": 0.004760390572945277
+  },
+  {
+   "layer": 31,
+   "row": 165008941,
+   "nrmse": 0.005252505379385288
+  }
+ ],
+ "output": "engram.int8.bin",
+ "created": "2026-12-25T01:05:56+0800",
+ "completed_tables": 4,
+ "note": "All four tables complete; done flags set during lead verification."
+}

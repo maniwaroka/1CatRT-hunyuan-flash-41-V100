@@ -94,7 +94,8 @@ pub(super) fn start_compiled_engine(
         l3_nvme_kv_gib: topo.l3_nvme_gb.max(0.0) as u32,
         model_dir,
         pack_dir,
-        l3_nvme_dir: None,
+        l3_nvme_dir: (!topo.l3_nvme_dir.is_empty())
+            .then(|| topo.l3_nvme_dir.as_str().to_string()),
         recipe_json,
         flags: if plan.mtp_steps > 0 || model_cfg.mtp_num_hidden_layers > 0 {
             1 << 1

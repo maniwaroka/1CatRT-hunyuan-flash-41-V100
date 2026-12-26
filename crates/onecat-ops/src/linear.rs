@@ -18,7 +18,9 @@ use crate::mem::{DeviceMutPtr, DevicePtr};
 
 pub use crate::lm_head::*;
 pub use crate::tensor::*;
-pub use onecat_sys::ffi::{OnecatDenseLinearExDesc, OnecatGemmBf16Desc, OnecatLoraBgmvDesc};
+pub use onecat_sys::ffi::{
+    OnecatDenseLinearExDesc, OnecatGemmBf16Desc, OnecatHq8GemmDesc, OnecatLoraBgmvDesc,
+};
 
 /// Typed parameter bundle for WNA16 QPN repacking.
 #[derive(Debug, Copy, Clone)]
@@ -44,6 +46,16 @@ pub struct Wna16RepackArgs {
 #[inline]
 pub fn gemm_fp16(sess: &Session, desc: &OnecatGemmFp16Desc, stream: OnecatStream) -> Result<()> {
     check(unsafe { ffi::onecat_gemm_fp16(sess.raw(), desc, stream) })?;
+    Ok(())
+}
+
+/// Native Hy4.1-flash HQ8-32M dense projection (`y = x @ W_hq8^T (+ bias)`).
+/// Decode/small-M runs fused WHT+GEMV / HMMA in the HQ8 op; large-M prefill
+/// (M >= 128, workspace >= `n * k * 2`) dequantizes the shard to FP16 in `desc.workspace`
+/// and runs the shared cuBLASLt FP16 dense path via the same session.
+#[inline]
+pub fn gemm_hq8(sess: &Session, desc: &OnecatHq8GemmDesc, stream: OnecatStream) -> Result<()> {
+    check(unsafe { ffi::onecat_hq8_gemm_fp16(sess.raw(), desc, stream) })?;
     Ok(())
 }
 

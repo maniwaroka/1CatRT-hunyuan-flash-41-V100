@@ -54,6 +54,8 @@ pub(crate) struct DrafterPresence {
     pub(crate) has_dflash2_selector: bool,
     pub(crate) has_mtp: bool,
     pub(crate) has_dspark: bool,
+    /// Hy4.1-flash embedded DFly2.1 drafter (`model.dfly_layers.*` tensors in the pack).
+    pub(crate) has_dfly: bool,
 }
 
 /// Read-only `.1cw` manifest summary from `rank0.1cw` used by both speculative routing and
@@ -120,6 +122,7 @@ pub(crate) fn probe_onecw_pack(pack_dir: &Path) -> Option<OnecwPackProbe> {
     let mut has_sel_succ = false;
     let mut has_mtp_fc = false;
     let mut has_dspark_meta = false;
+    let mut has_dfly = false;
     let mut use_hc = false;
     // QSA projection rows and norm width by main layer.
     let mut qsa_rows = BTreeMap::<usize, usize>::new();
@@ -157,6 +160,7 @@ pub(crate) fn probe_onecw_pack(pack_dir: &Path) -> Option<OnecwPackProbe> {
                 has_mtp_fc = true;
             }
             "dspark.config_meta" => has_dspark_meta = true,
+            _ if name.starts_with("model.dfly_layers.") => has_dfly = true,
             "hyper_connection_mixer.hc_norm.weight" => use_hc = true,
             _ => {}
         }
@@ -244,6 +248,7 @@ pub(crate) fn probe_onecw_pack(pack_dir: &Path) -> Option<OnecwPackProbe> {
             has_dflash2_selector: has_dflash2 && has_sel_hp && has_sel_pred && has_sel_succ,
             has_mtp: has_mtp_fc,
             has_dspark: has_dspark_meta,
+            has_dfly,
         },
         // With `ONECAT_VISION` off the loader leaves the vision tensors out of the arena.
         arena_bytes: manifest.arena_bytes.saturating_sub(vision_left_out),
@@ -329,6 +334,16 @@ pub(crate) fn resolve_drafter_presence(
         .as_ref()
         .and_then(|m| m.get("has_dspark"))
         .and_then(Value::as_bool);
+    let meta_has_dfly = pack_meta
+        .as_ref()
+        .and_then(|m| m.get("has_dfly").or_else(|| m.get("include_dfly")))
+        .and_then(Value::as_bool);
+
+    let has_dfly = if let Some(p) = onecw {
+        p.has_dfly
+    } else {
+        meta_has_dfly.unwrap_or(false)
+    };
 
     let has_dflash2 = if let Some(p) = onecw {
         model_cfg.has_dflash2 || p.has_dflash2
@@ -371,6 +386,7 @@ pub(crate) fn resolve_drafter_presence(
         has_dflash2_selector: onecw.is_some_and(|p| p.has_dflash2_selector),
         has_mtp,
         has_dspark,
+        has_dfly,
     }
 }
 
@@ -646,12 +662,69 @@ pub(crate) fn resolve_spec(
                 k,
             )
         }
+        ModelFamily::Hy41Flash => {
+            if drafter.has_dfly {
+                let mode = spec_mode_label(config, model_cfg, k);
+                (
+                    AccelDecision::active(
+                        SpecAccelPolicy::MtpAutoregressive,
+                        format!(
+                            "DFly2.1-{k} ({mode}) parallel block draft + {n_layers}L target verify"
+                        ),
+                    ),
+                    k,
+                )
+            } else {
+                (
+                    AccelDecision::fallback(
+                        SpecAccelPolicy::None,
+                        "no Hy4.1 DFly2.1 drafter weights present in pack (build pack with --include-dfly)",
+                    ),
+                    0,
+                )
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::dspark_candidate_has_rank0;
+    use super::{probe_onecw_pack, dspark_candidate_has_rank0};
+
+    #[test]
+    fn probe_detects_dfly_layer_tensors_in_onecw_manifest() {
+        let dir = std::env::temp_dir().join(format!("onecat_plan_dfly_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let manifest = serde_json::to_vec(&serde_json::json!({
+            "arena_bytes": 4096u64,
+            "tp_size": 4,
+            "tensors": [
+                {"name": "model.dfly_layers.0.self_attn.q_b_proj.weight", "offset": 0, "nbytes": 64,
+                 "dtype": "fp16", "layout": "row_major", "shape": [2, 16]},
+                {"name": "model.dfly_layers.final_norm.weight", "offset": 64, "nbytes": 64,
+                 "dtype": "fp16", "layout": "row_major", "shape": [32]},
+                {"name": "lm_head.weight", "offset": 128, "nbytes": 1024,
+                 "dtype": "fp16", "layout": "row_major", "shape": [16, 32]}
+            ]
+        }))
+        .expect("manifest json");
+        let mut hdr = [0u8; 80];
+        hdr[0..8].copy_from_slice(b"1CW00001");
+        hdr[8..12].copy_from_slice(&1u32.to_le_bytes());
+        hdr[12..16].copy_from_slice(&80u32.to_le_bytes());
+        hdr[16..24].copy_from_slice(&80u64.to_le_bytes());
+        hdr[24..32].copy_from_slice(&(manifest.len() as u64).to_le_bytes());
+        hdr[32..40].copy_from_slice(&(80u64 + manifest.len() as u64).to_le_bytes());
+        let mut bytes = hdr.to_vec();
+        bytes.extend_from_slice(&manifest);
+        std::fs::write(dir.join("rank0.1cw"), &bytes).expect("write rank0");
+        let probe = probe_onecw_pack(&dir).expect("probe");
+        assert!(probe.drafters.has_dfly, "manifest DFly tensors must set has_dfly");
+        assert!(!probe.drafters.has_mtp && !probe.drafters.has_dflash2);
+        assert_eq!(probe.arena_bytes, 4096);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn dspark_candidate_detects_flat_stage0_and_sidecar_layouts() {

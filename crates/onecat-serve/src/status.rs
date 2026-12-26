@@ -291,11 +291,9 @@ pub async fn onecat_status_handler(State(state): State<ServeState>) -> Json<Valu
 
     let (expected, paths) = acceleration_paths(&state, st.mtp_steps);
     let accel_total = expected.len();
-    let accel_enabled = expected
-        .iter()
-        .filter(|&&name| paths[name]["enabled"] == true)
-        .count();
-
+    let accel_enabled = expected.iter().filter(|&&n| paths[n]["enabled"] == true).count();
+    let l3_dir = plan.scheduler.topology.l3_nvme_dir.as_str();
+    let l3_status = crate::metrics_spec::build_l3_prefix_status(st.l3_prefix, l3_dir);
     Json(json!({
         "schema_version": "1cat-status/v1",
         "runtime": "1cat-vllm-v2",
@@ -330,7 +328,7 @@ pub async fn onecat_status_handler(State(state): State<ServeState>) -> Json<Valu
             "dcp_size": plan.dcp_size,
             "max_model_len": plan.max_context,
             "native_max_position_embeddings": mcfg.max_position_embeddings,
-            "kv_cache_dtype": plan.kv_codec.as_str(),
+            "kv_cache_dtype": plan.kernels.kv_codec.as_str(),
             "enable_prefix_caching": plan.enable_prefix_cache,
             "enable_cudagraph": plan.enable_cudagraph,
             "speculative": speculative,
@@ -367,6 +365,7 @@ pub async fn onecat_status_handler(State(state): State<ServeState>) -> Json<Valu
                 "checkpoint_level": t.checkpoint_level.as_str(),
             })),
             "l2_state": crate::metrics_spec::build_prefix_state_l2_status(&st.prefix_state_l2),
+            "l3": l3_status,
         },
         "throughput": build_throughput_status(&st, &state.metrics),
         "startup": build_startup_status(startup, ple_warmup_status()),
@@ -468,7 +467,7 @@ fn acceleration_paths(state: &ServeState, steps: usize) -> (Vec<&'static str>, V
             "attention": {
                 "enabled": true,
                 "kernel": plan.kernels.attention,
-                "kv_codec": plan.kv_codec.as_str(),
+                "kv_codec": plan.kernels.kv_codec.as_str(),
                 "qsa_index": plan.scheduler.qsa_index.as_str(),
                 "dcp_size": plan.dcp_size,
             },

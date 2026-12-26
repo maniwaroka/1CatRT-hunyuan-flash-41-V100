@@ -605,31 +605,71 @@ impl VisionModelMetadata {
                 meta.max_pixels = meta.max_image_tokens.saturating_mul(cell * cell);
                 return meta;
             }
-            if let Some(id) = tok_id("vision_start_token_id") {
-                meta.vision_start_token_id = id;
-            }
-            if let Some(id) = tok_id("vision_end_token_id") {
-                meta.vision_end_token_id = id;
-            }
-            if let Some(id) = tok_id("image_token_id") {
-                meta.image_token_id = id;
+            if meta.arch == VisionArch::HyV41 {
+                // Hy4.1 chat template emits `<|image_start|><|image_pad|><|image_end|>` (or the
+                // equivalent `<｜hy_image▁...｜>` tokens); the processor expands the single pad
+                // to `rows * (cols + 1)` cells. Token ids live at the config root:
+                // image_start=120118, image_end=120119, image_pad=120120.
+                meta.temporal_patch_size = 1;
+                meta.vision_start_token_id = tok_id("image_start_token_id")
+                    .or_else(|| tok_id("vision_start_token_id"))
+                    .unwrap_or(120118);
+                meta.vision_end_token_id = tok_id("image_end_token_id")
+                    .or_else(|| tok_id("vision_end_token_id"))
+                    .unwrap_or(120119);
+                meta.image_token_id = tok_id("image_token_id").unwrap_or(120120);
+                meta.max_image_tokens = vc
+                    .and_then(|v| v.get("img_max_token_num"))
+                    .and_then(Value::as_u64)
+                    .filter(|&n| n > 0)
+                    .unwrap_or(4096) as usize;
+            } else {
+                if let Some(id) = tok_id("vision_start_token_id") {
+                    meta.vision_start_token_id = id;
+                }
+                if let Some(id) = tok_id("vision_end_token_id") {
+                    meta.vision_end_token_id = id;
+                }
+                if let Some(id) = tok_id("image_token_id") {
+                    meta.image_token_id = id;
+                }
             }
         }
 
         let factor = meta.patch_size * meta.merge_size;
         let sm70_cap = crate::MAX_VIT_SUBBATCH_MERGED_TOKENS * factor * factor;
-        meta.min_pixels = 64 * factor * factor;
-        meta.max_pixels = sm70_cap;
+        if meta.arch == VisionArch::HyV41 {
+            // Official processor_config.json: min_pixels 4096, max_pixels 4194304 (2048^2).
+            meta.min_pixels = 4096;
+            meta.max_pixels = sm70_cap.min(4_194_304);
+        } else {
+            meta.min_pixels = 64 * factor * factor;
+            meta.max_pixels = sm70_cap;
+        }
 
-        if let Some(pp) = read_json_either(model_dir, pack_dir, "preprocessor_config.json") {
-            let min_p = pp
+        // Hy4.1 ships `processor_config.json` with the image processor nested under
+        // `image_processor`; every other family uses a top-level `preprocessor_config.json`.
+        // The older key may also be named `spatial_merge_size` / `patch_size` inside.
+        if let Some(pp) = read_json_either(model_dir, pack_dir, "preprocessor_config.json")
+            .or_else(|| read_json_either(model_dir, pack_dir, "processor_config.json"))
+        {
+            let ip = pp.get("image_processor").unwrap_or(&pp);
+            if meta.arch == VisionArch::HyV41 {
+                if let Some(p) = ip.get("patch_size").and_then(Value::as_u64).filter(|&v| v > 0) {
+                    meta.patch_size = p as usize;
+                }
+                if let Some(m) = ip.get("merge_size").and_then(Value::as_u64).filter(|&v| v > 0) {
+                    meta.merge_size = m as usize;
+                }
+            }
+            let min_p = ip
                 .get("min_pixels")
-                .or_else(|| pp.get("size").and_then(|s| s.get("shortest_edge")))
+                .or_else(|| ip.get("size").and_then(|s| s.get("shortest_edge")))
                 .and_then(Value::as_u64)
                 .map(|v| v as usize);
-            let max_p = pp
+            let max_p = ip
                 .get("max_pixels")
-                .or_else(|| pp.get("size").and_then(|s| s.get("longest_edge")))
+                .or_else(|| ip.get("size").and_then(|s| s.get("longest_edge")))
                 .and_then(Value::as_u64)
                 .map(|v| v as usize);
             if let Some(v) = min_p

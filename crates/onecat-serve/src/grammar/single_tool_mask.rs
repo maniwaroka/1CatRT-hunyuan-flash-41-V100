@@ -191,6 +191,11 @@ fn family_has_closed_tool_call(family: ParserFamily, active: &str) -> bool {
         ParserFamily::Qwen | ParserFamily::Qwen4 | ParserFamily::Generic => {
             has_closed_hermes_tool_call(active)
         }
+        ParserFamily::Hy41 => {
+            has_closed_hermes_tool_call(active)
+                || active.contains("</tool_call:opensource>")
+                || active.contains("</tool_calls:opensource>")
+        }
         ParserFamily::DeepSeekV41 => {
             active.contains("</｜DSML｜ invoke>")
                 || active.contains("</｜DSML｜ calls>")

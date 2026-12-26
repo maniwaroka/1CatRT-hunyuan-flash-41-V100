@@ -209,6 +209,8 @@ impl Gemma4Rank {
                         w13_scales: w13_scales.as_ptr(),
                         w13_gscales: w13_gscales.as_typed_ptr::<f32>(),
                         w13_global_scale_host: *w13_global_scale,
+                        w13_up_gscales: ptr::null(),
+                        w13_up_global_scale_host: 0.0,
                         w2_codes: w2_codes.as_ptr(),
                         w2_scales: w2_scales.as_ptr(),
                         w2_gscales: w2_gscales.as_typed_ptr::<f32>(),

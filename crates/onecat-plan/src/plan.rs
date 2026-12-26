@@ -167,6 +167,9 @@ impl SM70ExecutionPlan {
         scheduler: SchedulerPolicyConfig,
     ) -> Result<Self> {
         scheduler.validate()?;
+        // Hy4.1 prefix reuse is enabled at every context: <=2048 stays on the pure-attention
+        // radix path, >2048 restores the M1.5 IndexPool state from host-RAM prefix snapshots.
+        let enable_prefix_cache = config.enable_prefix_cache;
         // Fixed before any capacity decision so every KV backend gets the same positions.
         let qwen4_rope = model_cfg.resolve_qwen4_rope(config.max_context)?;
         if !matches!(config.tp_size, 1 | 2 | 4 | 8) {
@@ -486,6 +489,7 @@ impl SM70ExecutionPlan {
                 }
             },
             ModelFamily::DeepseekV41 => "flash_v100_mla_dcp_int8_sm70",
+            ModelFamily::Hy41Flash => "sm70_hy41_mla_swa_pending",
             _ => "flash_v100_paged_sm70",
         };
         let moe_kernel = if model_cfg.num_experts > 0 {
@@ -530,12 +534,13 @@ impl SM70ExecutionPlan {
                     .replace("flash_v100", "flash_sm86")
             }
         };
+        let kv_label = if model_cfg.family == ModelFamily::Hy41Flash && kv_codec == KvCodecKind::Int8PerTokenHead { "hq8" } else { kv_codec.as_str() };
         let kernels = KernelSelection {
             gemm: map_arch(gemm_kernel),
             attention: map_arch(attn_kernel),
             moe: map_arch(moe_kernel),
             ssm: map_arch(ssm_kernel),
-            kv_codec: kv_codec.as_str().to_string(),
+            kv_codec: kv_label.to_string(),
             comm: map_arch(comm_kernel),
             sampler: map_arch("sm70_gpu_sampler_topk_topp"),
         };
@@ -622,7 +627,7 @@ impl SM70ExecutionPlan {
         let host_kv = resolve_host_kv_plan(
             model_cfg,
             hicache_cpu_gb,
-            config.enable_prefix_cache,
+            enable_prefix_cache,
             kv_codec,
             config.block_size,
             config.tp_size,
@@ -635,6 +640,7 @@ impl SM70ExecutionPlan {
             vram.num_kv_blocks,
             scheduler.qsa_index,
         );
+        crate::host_kv_fp8::hy41_fp8_validate(model_cfg, kv_codec, &host_kv, hicache_cpu_gb)?;
         let mtp_kv_layers_est = if mtp_steps > 0 {
             pack_probe
                 .and_then(|p| p.df_kv_geom.map(|(layers, _, _)| layers as u64))
@@ -642,8 +648,32 @@ impl SM70ExecutionPlan {
         } else {
             0
         };
+        let native_ctx = if model_cfg.max_position_embeddings > 0 {
+            model_cfg.max_position_embeddings
+        } else {
+            32_768
+        };
+        let effective_kv_cap_tokens = if host_kv.active_sparse_enabled() {
+            host_kv.total_capacity_tokens.max(vram.kv_capacity_tokens)
+        } else {
+            vram.kv_capacity_tokens
+        };
+        let resolved_max_context = if config.max_context > 0 {
+            config.max_context
+        } else {
+            let kv_cap = (effective_kv_cap_tokens / config.block_size) * config.block_size;
+            native_ctx
+                .min(kv_cap.max(config.block_size))
+                .max(config.block_size)
+        };
         let (state_kind, gpu_slot_bytes, host_slot_bytes) =
-            estimate_prefix_state_slot_bytes(model_cfg, &effective, kv_codec, mtp_kv_layers_est);
+            estimate_prefix_state_slot_bytes(
+                model_cfg,
+                &effective,
+                kv_codec,
+                mtp_kv_layers_est,
+                resolved_max_context,
+            );
         let has_ple_mmap = matches!(
             model_cfg.family,
             ModelFamily::Qwen4Moe | ModelFamily::Gemma4
@@ -664,7 +694,7 @@ impl SM70ExecutionPlan {
             state_kind,
             model_cfg.family.supports_l2_state_offload(),
             model_cfg.family.supports_l2_hicache() && !host_kv.active_sparse_enabled(),
-            config.enable_prefix_cache,
+            enable_prefix_cache,
             host_slot_bytes,
             config.tp_size,
             explicit_state_host_bytes,
@@ -675,7 +705,7 @@ impl SM70ExecutionPlan {
             kind: state_kind,
             gpu_bytes_per_slot: gpu_slot_bytes,
             host_bytes_per_slot: host_slot_bytes,
-            l1_gpu_slots: if state_kind.has_prefix_state() && config.enable_prefix_cache {
+            l1_gpu_slots: if state_kind.has_prefix_state() && enable_prefix_cache {
                 budget.prefix_gdn_slots_est
             } else {
                 0
@@ -698,27 +728,9 @@ impl SM70ExecutionPlan {
             Vec::new()
         };
 
-        let native_ctx = if model_cfg.max_position_embeddings > 0 {
-            model_cfg.max_position_embeddings
-        } else {
-            32_768
-        };
-        let effective_kv_cap_tokens = if host_kv.active_sparse_enabled() {
-            host_kv.total_capacity_tokens.max(vram.kv_capacity_tokens)
-        } else {
-            vram.kv_capacity_tokens
-        };
-        let resolved_max_context = if config.max_context > 0 {
-            config.max_context
-        } else {
-            let kv_cap = (effective_kv_cap_tokens / config.block_size) * config.block_size;
-            native_ctx
-                .min(kv_cap.max(config.block_size))
-                .max(config.block_size)
-        };
         if let Some(msg) = format_tight_capacity_warning(
             model_cfg.num_gdn_layers() > 0,
-            config.enable_prefix_cache,
+            enable_prefix_cache,
             !budget.auto_concurrency,
             resolved_max_concurrency,
             config.max_context,
@@ -752,7 +764,7 @@ impl SM70ExecutionPlan {
             max_concurrency: resolved_max_concurrency,
             prefill_chunk: resolved_prefill_chunk,
             enable_cudagraph: config.enable_cudagraph,
-            enable_prefix_cache: config.enable_prefix_cache,
+            enable_prefix_cache,
             hicache_cpu_gb,
             spec_dynamic,
             mtp_steps,

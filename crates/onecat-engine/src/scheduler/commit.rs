@@ -274,6 +274,9 @@ impl ContinuousScheduler {
     /// Cleanly rolls back a prefill step that cooperatively aborted mid-layer because every
     /// scheduled sequence was cancelled.
     pub fn commit_aborted_step(&mut self, scheduled: &ScheduledStep) -> Vec<u64> {
+        if !scheduled.l3_saves.is_empty() {
+            self.abort_l3_saves(&scheduled.l3_saves);
+        }
         if !scheduled.hicache_prefetch_ops.is_empty() {
             self.kv_pool
                 .unpin_hicache_prefetch_ops(&scheduled.hicache_prefetch_ops);
@@ -515,6 +518,9 @@ impl ContinuousScheduler {
         sampled_tokens: &[i32],
         logprobs: Option<&[Option<TokenLogprobInfo>]>,
     ) -> (StepCommitStats, Vec<DeferredToken>) {
+        if !scheduled.l3_saves.is_empty() {
+            self.commit_l3_saves(&scheduled.l3_saves);
+        }
         let mut stats = StepCommitStats::default();
         let mut finished_ids = Vec::new();
         let mut deferred = Vec::with_capacity(scheduled.seqs.len());

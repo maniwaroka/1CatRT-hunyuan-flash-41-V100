@@ -203,6 +203,7 @@ fn coordinator_lane_only_two_stream_completes_without_poll_bubble() {
         eos_token_ids: vec![63],
         prefill_lane: Some(plan.clone()),
         scheduler_policy: Default::default(),
+        l3_prefix: None,
     };
     let sched = sched_cfg.build(2048, 32, 0, 33, 0, 0, 0, 0);
     let shared = Arc::new(SharedState::new(EngineStats::default()));
@@ -383,6 +384,7 @@ fn rsi0084_inflight_prefill_not_demoted_or_aborted_in_phase_b() {
         eos_token_ids: vec![63],
         prefill_lane: Some(plan.clone()),
         scheduler_policy: Default::default(),
+        l3_prefix: None,
     };
     // Exact scaled ratio of 4x131K in 40,866 blocks: 4x4096 = 1024 blocks + 256 headroom.
     let sched = sched_cfg.build(1280, 32, 0, 33, 0, 0, 0, 0);

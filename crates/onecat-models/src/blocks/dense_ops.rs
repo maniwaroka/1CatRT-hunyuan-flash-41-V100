@@ -656,6 +656,19 @@ fn extract_weight_slot(
             );
             (m, weight, null, null, 1.0, n)
         }
+        LinearWeight::Hq8 {
+            codes,
+            scales,
+            n,
+            k,
+        } => {
+            (m.dtype, m.layout, m.k) = (
+                OnecatDtype::ONECAT_DTYPE_HQ8,
+                OnecatQuantLayout::ONECAT_LAYOUT_HQ8_WHT32,
+                k,
+            );
+            (m, codes, scales, null, 1.0, n)
+        }
     }
 }
 
@@ -684,6 +697,12 @@ pub fn try_forward_dense_linear_ex(
     let Some(meta0) = meta0 else {
         return Ok((false, false));
     };
+    // HQ8-32M dense weights run through the dedicated `onecat_hq8_gemm_fp16` op; the
+    // unified dense-linear engine does not implement the WHT-32 layout, so fall back to
+    // the per-weight `LinearWeight::forward` path (which dispatches `gemm_hq8`).
+    if meta0.dtype == OnecatDtype::ONECAT_DTYPE_HQ8 {
+        return Ok((false, false));
+    }
 
     let (mut out_ptrs, mut out_n_list, mut total_out_n) = ([std::ptr::null_mut(); 4], [0i32; 4], 0);
     for (i, &(op, on)) in call.outputs.iter().enumerate() {

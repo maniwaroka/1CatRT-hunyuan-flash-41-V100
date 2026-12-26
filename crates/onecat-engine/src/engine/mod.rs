@@ -6,6 +6,7 @@
 mod compiled_loop;
 mod host_kv_slab;
 mod host_state_slab;
+pub(crate) mod l3_prefix;
 mod lane_boot;
 mod lane_worker;
 mod lora;
@@ -396,9 +397,15 @@ impl OnecatEngine {
 
         // Enable bit-exact RadixAttention prefix caching for pure-attention models, and for
         // DeepSeek-V4.1 and hybrid GDN/SConv models only when dedicated prefix-snapshot slots exist.
-        let has_recurrent_prefix_state = model_cfg.has_recurrent_prefix_state();
+        // Families whose per-sequence state lives outside the KV blocks (GDN/SConv, or Hy4.1's
+        // M1.5 IndexPool above 2048 tokens) need dedicated prefix snapshot slots to restore it.
+        let has_recurrent_prefix_state = model_cfg.has_prefix_state_at(plan.max_context);
         let uses_ngram_drafter =
             plan.accel.spec.policy == SpecAccelPolicy::NgramLookup && plan.accel.spec.active;
+        let l3_prefix = l3_prefix::build_l3_plan_config(&plan, &model_cfg, &config, &reports)?;
+        if let Some(ref cfg) = l3_prefix {
+            l3_prefix::log_l3_config(cfg);
+        }
         let sched_cfg = SchedulerRebuildConfig {
             block_size: plan.block_size,
             max_concurrency: plan.max_concurrency,
@@ -420,6 +427,7 @@ impl OnecatEngine {
             eos_token_ids: eos_token_ids.clone(),
             prefill_lane: plan.prefill_lane.enabled.then(|| plan.prefill_lane.clone()),
             scheduler_policy: plan.scheduler,
+            l3_prefix,
         };
         let split_saves_override = reports
             .iter()
@@ -449,6 +457,7 @@ impl OnecatEngine {
         if let Some(max_rows) = split_saves_override {
             scheduler = scheduler.with_split_saves(max_rows);
         }
+        shared.stats.write().l3_prefix = scheduler.l3_metrics();
 
         let coord_shared = Arc::clone(&shared);
         let coord_tok = Arc::clone(&tokenizer);

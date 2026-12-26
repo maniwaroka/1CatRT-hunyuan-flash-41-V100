@@ -371,6 +371,190 @@ typedef struct OnecatDcpMqaKvWriteDesc {
 OnecatStatus onecat_dcp_mqa_kv_write(const OnecatDcpMqaKvWriteDesc* desc,
                                      OnecatStream stream);
 
+
+// ---- MLA Sink Attention & Latent KV Cache (SM70, FP16 I/O) ----
+
+typedef struct OnecatMlaSinkAttnDesc {
+  const void* q;              // [num_tokens, num_heads, 256] FP16 (nope 192 + roped pe 64)
+  const void* kv_b;           // [kv_len, num_heads, 448] FP16 (k_nope 192 + v 256)
+  const void* k_pe;           // [kv_len, 64] FP16 (roped, shared across heads)
+  const float* sink;          // [num_heads] F32 (learnable softmax sink logit)
+  const void* gate_logits;    // Optional [num_tokens, num_heads, 256] FP16 (sigmoid gate)
+  void* out;                  // [num_tokens, num_heads, 256] FP16
+  const int32_t* q_positions; // Optional [num_tokens] absolute positions
+  const int32_t* sel_idx;     // mask_mode == 2: [num_tokens, sel_stride] absolute key positions
+  const int32_t* sel_count;   // mask_mode == 2: [num_tokens] valid entries per row
+  int32_t num_tokens;
+  int32_t num_heads;
+  int32_t kv_len;             // number of valid keys in the buffer
+  int32_t sel_stride;         // row stride of sel_idx (mask_mode == 2)
+  int32_t qk_nope_dim;        // must be 192
+  int32_t qk_rope_dim;        // must be 64
+  int32_t v_head_dim;         // must be 256
+  int32_t k_pos_offset;       // absolute position of the first valid key
+  int32_t ring_len;           // >0: slot(abs_pos) = abs_pos % ring_len; <=0: slot = abs_pos - k_pos_offset
+  int32_t window;             // >0: SWA window (allowed q_pos - k_pos < window); 0: no window
+  int32_t mask_mode;          // 0 = causal (+window), 2 = explicit sel_idx list
+  float scale;                // 1 / sqrt(256)
+} OnecatMlaSinkAttnDesc;
+
+// Multi-head MLA scores = (q_nope.k_nope + q_pe.k_pe) * scale in FP32, with a
+// per-head learnable sink included in the softmax denominator and dropped from
+// the value sum; output = sum_j p_j * v_j (optionally * sigmoid(gate_logits))
+// in FP32 -> FP16.
+OnecatStatus onecat_mla_sink_attn_fp16(const OnecatMlaSinkAttnDesc* desc,
+                                       OnecatStream stream);
+
+// Tiled multi-query prefill variant (tensor-core WMMA): same math/semantics as
+// onecat_mla_sink_attn_fp16, one CTA per (head, 64-query tile), K/V tiles
+// staged in shared memory, two-pass softmax with the sink in the denominator.
+// mask_mode 0 = causal (+window); mask_mode 2 = sparse selection list, in
+// which case `workspace` must hold at least
+//   num_tokens * ceil((k_pos_offset + kv_len) / 64) * 8 bytes
+// for the per-query selection bitset (mask_mode 0 leaves workspace unused).
+typedef struct OnecatMlaSinkAttnPrefillDesc {
+  const void* q;              // [num_tokens, num_heads, 256] FP16
+  const void* kv_b;           // [kv_len, num_heads, 448] FP16 (k_nope 192 + v 256)
+  const void* k_pe;           // [kv_len, 64] FP16 (roped, shared across heads)
+  const float* sink;          // [num_heads] F32
+  const void* gate_logits;    // Optional [num_tokens, num_heads, 256] FP16
+  void* out;                  // [num_tokens, num_heads, 256] FP16
+  const int32_t* q_positions; // Optional [num_tokens] absolute positions
+  const int32_t* sel_idx;     // mask_mode == 2: [num_tokens, sel_stride] absolute key positions
+  const int32_t* sel_count;   // mask_mode == 2: [num_tokens] valid entries per row
+  void* workspace;            // mask_mode == 2: selection bitset scratch
+  size_t workspace_bytes;
+  int32_t num_tokens;
+  int32_t num_heads;
+  int32_t kv_len;
+  int32_t sel_stride;
+  int32_t qk_nope_dim;        // must be 192
+  int32_t qk_rope_dim;        // must be 64
+  int32_t v_head_dim;         // must be 256
+  int32_t k_pos_offset;
+  int32_t ring_len;
+  int32_t window;
+  int32_t mask_mode;          // 0 = causal (+window), 2 = explicit sel_idx list
+  float scale;
+} OnecatMlaSinkAttnPrefillDesc;
+
+OnecatStatus onecat_hy41_mla_sink_attn_prefill_fp16(
+    const OnecatMlaSinkAttnPrefillDesc* desc, OnecatStream stream);
+
+// Segmented DSA prefill attention (long max_context): one segment of target keys
+// [seg_start, seg_start+seg_len) gathered into kv_b/k_pe (kv_len=seg_len,
+// k_pos_offset=seg_start). Same math/mask/bit-set contract as the single-call
+// prefill kernel, except:
+//   * sink is injected only when inject_sink != 0 (first segment): m=sink,l=1;
+//     otherwise m=-1e30,l=0 so an empty/no-selected segment is well defined;
+//   * gate is NOT applied (gate_logits may be null; output is the normalized
+//     ungated segment result in FP32); callers combine segments and apply the
+//     gate in onecat_hy41_attn_seg_finalize_fp16;
+//   * per-(row,head) online-softmax state is written to seg_ml as [m,l] F32
+//     pairs: seg_ml[((q0+row)*num_heads+head)*2 + {0,1}], raw (not normalized).
+// Requires num_tokens >= 96 (fast raw-MMA kernel), mask_mode 0 or 2,
+// q_positions != nullptr (absolute logical positions), ring_len == 0.
+// workspace: same layout as OnecatMlaSinkAttnPrefillDesc; words are computed
+// from (k_pos_offset + kv_len - 1), row bitsets at workspace and optional
+// per-(qblock,head) union bitsets at workspace + num_tokens*words*8 when
+// workspace_bytes >= num_tokens*words*8 + qblocks*num_heads*words*8.
+typedef struct OnecatHy41MlaPrefillSegDesc {
+  const void* q;              // [num_tokens, num_heads, 256] FP16
+  const void* kv_b;           // [kv_len, num_heads, 448] FP16 (segment keys)
+  const void* k_pe;           // [kv_len, 64] FP16 (segment keys)
+  const float* sink;          // [num_heads] F32
+  const void* gate_logits;    // ignored by this kernel (use finalize gate)
+  void* out;                  // [num_tokens, num_heads, 256] FP32 normalized
+  const int32_t* q_positions; // REQUIRED [num_tokens] absolute logical positions
+  const int32_t* sel_idx;     // mask_mode == 2: [num_tokens, sel_stride] absolute positions
+  const int32_t* sel_count;   // mask_mode == 2: [num_tokens] valid entries per row
+  void* workspace;            // mask_mode == 2: selection bitset scratch
+  size_t workspace_bytes;
+  int32_t num_tokens;
+  int32_t num_heads;
+  int32_t kv_len;             // segment length (number of valid keys in kv_b/k_pe)
+  int32_t sel_stride;
+  int32_t qk_nope_dim;        // must be 192
+  int32_t qk_rope_dim;        // must be 64
+  int32_t v_head_dim;         // must be 256
+  int32_t k_pos_offset;       // absolute position of segment key 0 (= seg_start)
+  int32_t ring_len;           // must be 0
+  int32_t window;             // >0: SWA window (mask_mode 0)
+  int32_t mask_mode;          // 0 = causal (+window), 2 = explicit sel_idx list
+  float scale;
+  float* seg_ml;              // out [num_tokens, num_heads, 2] F32 (m,l)
+  int32_t inject_sink;        // !=0: seed m=sink,l=1; 0: seed m=-1e30,l=0
+} OnecatHy41MlaPrefillSegDesc;
+
+OnecatStatus onecat_hy41_mla_sink_attn_prefill_seg_fp16(
+    const OnecatHy41MlaPrefillSegDesc* desc, OnecatStream stream);
+
+// Segment combine: acc_o/acc_ml are the running unnormalized online-softmax
+// accumulator applied over segments. seg_o is the normalized FP32 output of
+// one segment (from onecat_hy41_mla_sink_attn_prefill_seg_fp16); seg_ml its
+// raw (m,l) pair. All tensors are [rows, heads, dim] / [rows, heads, 2].
+//   reset != 0: acc_o = seg_o * seg_l, acc_ml = seg_ml (empty segment:
+//               seg_l<=0 -> acc_o = 0, acc_ml = seg_ml).
+//   reset == 0: no-op if seg_l<=0 or seg_m non-finite; else
+//               m_new=max(am,sm); a=(am finite)?exp(am-m_new):0; b=exp(sm-m_new);
+//               acc_l = al*a + sl*b; acc_o = ao*a + seg_o*sl*b; m=m_new.
+typedef struct OnecatHy41AttnSegAccumDesc {
+  float* acc_o;               // [rows, heads, dim] F32 unnormalized accumulator
+  float* acc_ml;              // [rows, heads, 2] F32 (m,l) accumulator
+  const float* seg_o;         // [rows, heads, dim] F32 normalized segment output
+  const float* seg_ml;        // [rows, heads, 2] F32 segment (m,l)
+  int32_t rows;
+  int32_t heads;
+  int32_t dim;                // must be 256
+  int32_t reset;
+} OnecatHy41AttnSegAccumDesc;
+
+OnecatStatus onecat_hy41_attn_seg_accumulate_fp32(
+    const OnecatHy41AttnSegAccumDesc* desc, OnecatStream stream);
+
+// Finalize segments: out = FP16((acc_o / acc_l) * sigmoid(gate_logits)) where
+// gate_logits is optional (null = no gate), same [rows, heads, dim] layout as
+// acc_o; acc_l <= 0 yields 0.
+typedef struct OnecatHy41AttnSegFinalizeDesc {
+  const float* acc_o;         // [rows, heads, dim] F32
+  const float* acc_ml;        // [rows, heads, 2] F32
+  const uint16_t* gate_logits;// optional [rows, heads, dim] F16
+  uint16_t* out;              // [rows, heads, dim] F16
+  int32_t rows;
+  int32_t heads;
+  int32_t dim;                // must be 256
+} OnecatHy41AttnSegFinalizeDesc;
+
+OnecatStatus onecat_hy41_attn_seg_finalize_fp16(
+    const OnecatHy41AttnSegFinalizeDesc* desc, OnecatStream stream);
+
+// Latent KV cache rows = 576 FP16 (512 kv_cmpr + 64 roped k_pe).
+typedef struct OnecatHy41KvScatterDesc {
+  const void* src;              // [num_tokens, 576] FP16
+  const int32_t* slot_mapping;  // [num_tokens] INT32 (physical slot; < 0 skipped)
+  void* cache;                  // [num_slots, 576] FP16
+  int32_t num_tokens;
+  int32_t num_slots;            // > 0 enables slot bounds checks
+} OnecatHy41KvScatterDesc;
+
+OnecatStatus onecat_hy41_kv_scatter_fp16(const OnecatHy41KvScatterDesc* desc,
+                                         OnecatStream stream);
+
+typedef struct OnecatHy41KvGatherDesc {
+  const void* cache;           // [num_slots, 576] FP16
+  const int32_t* block_table;  // [ceil(seq_len / block_size)] INT32 physical block IDs
+  void* out;                   // [seq_len - start_pos, 576] FP16
+  int32_t block_size;
+  int32_t seq_len;
+  int32_t start_pos;
+  int32_t num_slots;           // > 0 enables slot bounds checks
+} OnecatHy41KvGatherDesc;
+
+// Gathers absolute positions [start_pos, seq_len) into contiguous rows:
+// slot = block_table[p / block_size] * block_size + (p % block_size).
+OnecatStatus onecat_hy41_kv_gather_fp16(const OnecatHy41KvGatherDesc* desc,
+                                        OnecatStream stream);
+
 #ifdef __cplusplus
 }
 #endif

@@ -16,7 +16,16 @@ crates/onecat-kv/src/block_pool.rs 950 # Cohesive PagedKvPool physical block all
 crates/onecat-kv/src/prefix_state.rs 1050 # Cohesive HybridPrefixCache FlashStates cost model, session protection, and state-slot lifecycle
 crates/onecat-engine/src/scheduler/mod.rs 1450 # Cohesive ContinuousScheduler core state machine, request admission, and cancellation lifecycle
 crates/onecat-engine/src/scheduler/policy.rs 1150 # Cohesive SGLang-aligned scheduling policy, AdmissionWatermark, unified StepBudgetController, and ITL telemetry
+crates/onecat-engine/src/engine/types.rs 900 # Cohesive engine telemetry/dispatch/init-report types hub (L3 metrics/plans/init fields)
 crates/onecat-engine/src/scheduler/prefix.rs 1450 # Cohesive LPM/FCFS prefix admission, sparse multi-scale checkpoint planner, and FlashStates Unit Eviction sync
 crates/onecat-engine/src/scheduler/commit.rs 1350 # Cohesive standard, Jump-Forward, PP-Spec, and MTP/DFlash2 step commit & ITL telemetry
 crates/onecat-engine/src/scheduler/lane.rs 1300 # Cohesive Mini-PD Prefill Lane admission, chunk slicing, checkpoint commit, and symmetric demotion
 crates/onecat-plan/src/vram_budget.rs 900 # Cohesive per-family pre-load VRAM and KV block budget (one branch per cache layout)
+crates/onecat-plan/src/host_kv_budget.rs 1100 # Cohesive unified Host-KV/cache capacity planner (replica dedup, FP8 pages, Hy41 chunk helper)
+crates/onecat-models/src/hy41_flash/dfly.rs 1400 # Cohesive DFly2.1 drafter weights/buffers/state + MTP verify/sync hooks (impl part 1; part 2 in dfly_impl2.rs)
+crates/onecat-models/src/hy41_flash/dfly_impl2.rs 1300 # Cohesive DFly2.1 draft-forward, target-verify, IndexPool/Engram rollback and sync helpers (included impl part 2)
+crates/onecat-models/src/hy41_flash/vision.rs 1000 # Cohesive Hy4.1 ViT-27 + adapter encoder, MRoPE scatter and vision prompt helpers
+crates/onecat-serve/src/vision_input.rs 1000 # Cohesive multimodal image input preprocessing/token expansion for Hy4.1 vision
+crates/onecat-serve/src/vision_input_tests.rs 1100 # Cohesive preprocessing/token-expansion golden tests for Hy4.1 vision
+crates/onecat-weights/src/pack_hy41_tests.rs 1100 # Cohesive Hy4.1 packer unit tests (HQ8/QPN2/vision/Engram metadata contracts)
+crates/onecat-weights/src/auto_pack/mod.rs 950 # Cohesive auto-pack orchestration, HfPackOptions and cache/tag resolution

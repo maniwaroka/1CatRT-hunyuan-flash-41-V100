@@ -9,7 +9,6 @@ use onecat_kv::{
     HybridPrefixCache, HybridStateKind, PrefixL2Match, PrefixMatch, RadixEvictionPolicy,
     SparseCheckpointPolicy,
 };
-
 use crate::request::{GenerateRequest, VisionImageInput};
 
 #[cfg(test)]
@@ -28,6 +27,8 @@ pub(super) struct AdmittedPrefixPlan {
     pub(super) checkpoint_targets: Vec<usize>,
     pub(super) periodic_checkpoints: Vec<usize>,
     pub(super) split_checkpoints: Vec<usize>,
+    /// Persistent SSD L3 restore load plan for the first prefill step (KV blocks + state blob).
+    pub(super) l3_load: Option<onecat_kv::L3LoadPlan>,
 }
 
 impl ContinuousScheduler {
@@ -718,6 +719,7 @@ impl ContinuousScheduler {
                 checkpoint_targets: Vec::new(),
                 periodic_checkpoints: Vec::new(),
                 split_checkpoints: Vec::new(),
+                l3_load: None,
             });
         }
 
@@ -813,6 +815,7 @@ impl ContinuousScheduler {
                                 checkpoint_targets: targets,
                                 periodic_checkpoints: periodic,
                                 split_checkpoints: splits,
+                                l3_load: None,
                             });
                         }
                         if let Some(op) = promote_op
@@ -910,6 +913,7 @@ impl ContinuousScheduler {
                             checkpoint_targets: targets,
                             periodic_checkpoints: periodic,
                             split_checkpoints: splits,
+                            l3_load: None,
                         });
                     }
                     self.recycle_gdn_slot_safe(dst_slot);
@@ -917,6 +921,16 @@ impl ContinuousScheduler {
                 } else if let Some(ref mut l2_st) = self.l2_state_cache {
                     l2_st.set_protected_hash(None);
                 }
+            }
+            if let Some(plan) = self.try_l3_admission(
+                seq_id,
+                prompt_tokens,
+                images,
+                tenant,
+                l1_matched_blocks,
+                &split_boundaries,
+            ) {
+                return Ok(plan);
             }
             if let Some((matched_blocks, src_slot, boundary_hash)) = hit {
                 let m =
@@ -941,6 +955,7 @@ impl ContinuousScheduler {
                         checkpoint_targets: targets,
                         periodic_checkpoints: periodic,
                         split_checkpoints: splits,
+                        l3_load: None,
                     });
                 }
                 self.kv_pool.free_sequence(seq_id);
@@ -984,6 +999,7 @@ impl ContinuousScheduler {
                             checkpoint_targets: targets,
                             periodic_checkpoints: periodic,
                             split_checkpoints: splits,
+                            l3_load: None,
                         });
                     }
                     self.kv_pool.free_sequence(seq_id);
@@ -999,6 +1015,7 @@ impl ContinuousScheduler {
                 checkpoint_targets: targets,
                 periodic_checkpoints: periodic,
                 split_checkpoints: splits,
+                l3_load: None,
             });
         }
 
@@ -1026,6 +1043,7 @@ impl ContinuousScheduler {
                 checkpoint_targets: Vec::new(),
                 periodic_checkpoints: Vec::new(),
                 split_checkpoints: Vec::new(),
+                l3_load: None,
             });
         }
 
@@ -1041,6 +1059,7 @@ impl ContinuousScheduler {
             checkpoint_targets: Vec::new(),
             periodic_checkpoints: Vec::new(),
             split_checkpoints: Vec::new(),
+            l3_load: None,
         })
     }
 

@@ -147,7 +147,10 @@ impl VramBudget {
         let block_size = config.block_size.max(1);
         let max_indexable = (i32::MAX as usize) / block_size - 1;
         let hard_max = match model_cfg.family {
-            ModelFamily::Qwen35Dense | ModelFamily::Inkling2 | ModelFamily::MuseGlimmer => {
+            ModelFamily::Qwen35Dense
+            | ModelFamily::Inkling2
+            | ModelFamily::MuseGlimmer
+            | ModelFamily::Hy41Flash => {
                 conservative
             }
             ModelFamily::DeepseekV41 => {

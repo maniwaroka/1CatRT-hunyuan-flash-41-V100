@@ -4,6 +4,9 @@
 
 const THINK_START: &str = "<think>";
 const THINK_END: &str = "</think>";
+
+const HY41_THINK_START: &str = "<think:opensource>";
+const HY41_THINK_END: &str = "</think:opensource>";
 const TOOL_CALL_START: &str = "<tool_call>";
 
 const INKLING_MODEL_THINK_START: &str = "<|message_model|><|content_thinking|>";
@@ -44,6 +47,8 @@ pub enum ReasoningStyle {
     Gemma4,
     /// Mistral 5 / Tekken v15 `[THINK]...[/THINK]`.
     MistralThink,
+    /// Hy4.1 `<think:opensource>...</think:opensource>` (opensource dialect).
+    Hy41Think,
     /// Muse-Glimmer 1.5 Harmony `to=self<|message|>...<|eom|>`.
     MuseGlimmer,
     /// Pass-through (all output emitted directly as `Content`).
@@ -152,6 +157,12 @@ impl ReasoningStreamParser {
         Self::new_disabled_strip_close_tag(MISTRAL_THINK_END)
     }
 
+    /// Creates a pass-through parser for `enable_thinking=false` on Hy4.1 models
+    /// that strips only a single orphan leading `</think:opensource>`.
+    pub(crate) fn new_disabled_strip_hy41_close() -> Self {
+        Self::new_disabled_strip_close_tag(HY41_THINK_END)
+    }
+
     fn new_disabled_strip_close_tag(tag: &'static str) -> Self {
         Self {
             style: ReasoningStyle::Disabled,
@@ -247,6 +258,7 @@ impl ReasoningStreamParser {
             ReasoningStyle::Inkling => &[INKLING_MODEL_THINK_START, INKLING_THINK_START],
             ReasoningStyle::Gemma4 => &[GEMMA4_THINK_START],
             ReasoningStyle::MistralThink => &[MISTRAL_THINK_START],
+            ReasoningStyle::Hy41Think => &[HY41_THINK_START],
             ReasoningStyle::MuseGlimmer => {
                 &[MUSE_SELF_START_FULL, MUSE_SELF_START_SP, MUSE_SELF_START]
             }
@@ -263,6 +275,8 @@ impl ReasoningStreamParser {
             ReasoningStyle::ThinkTag { .. } => &[THINK_END],
             ReasoningStyle::MistralThink if implicit => &[MISTRAL_THINK_END, MISTRAL_TOOL_START],
             ReasoningStyle::MistralThink => &[MISTRAL_THINK_END],
+            ReasoningStyle::Hy41Think if implicit => &[HY41_THINK_END, TOOL_CALL_START],
+            ReasoningStyle::Hy41Think => &[HY41_THINK_END],
             ReasoningStyle::Inkling => &[INKLING_TEXT_START, INKLING_END_MSG, INKLING_TOOL_START],
             ReasoningStyle::Gemma4 => &[GEMMA4_THINK_END, GEMMA4_TOOL_START],
             ReasoningStyle::MuseGlimmer => &[MUSE_END_EOM, MUSE_END_EOT],
@@ -312,10 +326,10 @@ impl ReasoningStreamParser {
                 self.style,
                 ReasoningStyle::ThinkTag { .. } | ReasoningStyle::MistralThink
             ) {
-                let close_tag = if self.style == ReasoningStyle::MistralThink {
-                    MISTRAL_THINK_END
-                } else {
-                    THINK_END
+                let close_tag = match self.style {
+                    ReasoningStyle::MistralThink => MISTRAL_THINK_END,
+                    ReasoningStyle::Hy41Think => HY41_THINK_END,
+                    _ => THINK_END,
                 };
                 if trimmed_len == 0 {
                     if self.buf.starts_with(close_tag) {
@@ -396,12 +410,14 @@ impl ReasoningStreamParser {
         if at_think_start {
             if matches!(
                 self.style,
-                ReasoningStyle::ThinkTag { .. } | ReasoningStyle::MistralThink
+                ReasoningStyle::ThinkTag { .. }
+                    | ReasoningStyle::MistralThink
+                    | ReasoningStyle::Hy41Think
             ) {
-                let open_tag = if self.style == ReasoningStyle::MistralThink {
-                    MISTRAL_THINK_START
-                } else {
-                    THINK_START
+                let open_tag = match self.style {
+                    ReasoningStyle::MistralThink => MISTRAL_THINK_START,
+                    ReasoningStyle::Hy41Think => HY41_THINK_START,
+                    _ => THINK_START,
                 };
                 let trimmed_len = self.buf.len() - self.buf.trim_start().len();
                 let rest = &self.buf[trimmed_len..];
@@ -461,7 +477,10 @@ impl ReasoningStreamParser {
                 self.state = State::After { strip_newlines: 0 };
             } else {
                 self.buf.drain(..pos + tag.len());
-                let strip_nl = if matches!(tag, THINK_END | GEMMA4_THINK_END | MISTRAL_THINK_END) {
+                let strip_nl = if matches!(
+                    tag,
+                    THINK_END | GEMMA4_THINK_END | MISTRAL_THINK_END | HY41_THINK_END
+                ) {
                     2
                 } else {
                     0

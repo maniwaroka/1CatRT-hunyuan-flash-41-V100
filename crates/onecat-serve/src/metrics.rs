@@ -556,6 +556,9 @@ pub fn render_prometheus_with_serve(
             tiers.superseded_count,
         );
     }
+    if let Some(l3) = stats.l3_prefix {
+        crate::metrics_spec::append_l3_prefix_telemetry(&mut out, &escaped, &l3);
+    }
 
     let (serve_l2_hits, serve_l2_evicts, hicache_l2_bytes) = serve.map_or((0, 0, 0), |m| {
         (

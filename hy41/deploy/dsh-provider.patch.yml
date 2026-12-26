@@ -1,0 +1,34 @@
+# Optional DeepSeek Harness (DSH) provider overlay for a local 1CatRT Hy4.1 service.
+# Append this `- insert:` entry to $DSH_HOME/profiles/web/cordis.patch.yml
+# (or pass it as an extra `--patch` overlay).  The local 1CatRT server accepts
+# any non-empty API key; set HY41_API_KEY in the environment to a placeholder.
+- insert:
+    - id: llm-pi-ai-hy41
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: hy41-local
+        displayName: Hy4.1 Flash (1CatRT)
+        apiKeyEnv: HY41_API_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:18000/v1
+        # Long prefill (e.g. a 512K-token prompt) can take many minutes before
+        # the first token, so keep a generous idle timeout.
+        streamIdleTimeoutMs: 3600000
+        defaultContextWindow: 524288
+        defaultMaxTokens: 32768
+        defaultInput:
+          - text
+          - image
+        compat:
+          supportsStore: false
+          supportsDeveloperRole: false
+          supportsReasoningEffort: false
+          maxTokensField: max_tokens
+        models:
+          - id: hybrid
+            name: Hy4.1 Flash (1CatRT)
+            contextWindow: 524288
+            maxTokens: 32768
+            input:
+              - text
+              - image

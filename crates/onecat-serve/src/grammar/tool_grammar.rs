@@ -10,7 +10,7 @@ use crate::parsers::ParserFamily;
 
 use super::tool_grammar_atem::{append_muse_harmony_json_rules, build_muse_glimmer_atem_lark};
 use super::tool_grammar_dsml::{DSML_V32_TAGS, DSML_V41_TAGS, build_dsml_lark};
-use super::tool_grammar_glm::build_glm_xml_lark;
+use super::tool_grammar_glm::{build_glm_xml_lark, build_hy41_xml_lark};
 use super::tool_grammar_qwen4::build_qwen4_xml_lark;
 use super::{JsonSchemaCompiler, ResponseFormat, StructuredConstraint};
 
@@ -274,6 +274,7 @@ pub fn build_tool_lark(
         ParserFamily::Mistral5 => Ok(build_mistral5_lark(tools, require_call, opts)),
         ParserFamily::MuseGlimmer => build_muse_glimmer_atem_lark(tools, require_call, opts),
         ParserFamily::Glm => build_glm_xml_lark(tools, require_call, opts),
+        ParserFamily::Hy41 => build_hy41_xml_lark(tools, require_call, opts),
     }
 }
 
@@ -317,6 +318,7 @@ pub fn build_json_with_optional_thinking_lark(schema: &Value, family: ParserFami
         | ParserFamily::DeepSeekV41
         | ParserFamily::DeepSeekV32
         | ParserFamily::Glm
+        | ParserFamily::Hy41
         | ParserFamily::Generic => {
             let _ = writeln!(g, "start: think_block? WS? body");
             let _ = writeln!(g, "body: %json {schema_str}");

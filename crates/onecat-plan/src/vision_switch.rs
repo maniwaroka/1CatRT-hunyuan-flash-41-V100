@@ -26,6 +26,8 @@ const VISION_PREFIXES: &[&str] = &[
     "model.multi_modal_projector.",
     "embed_vision.",
     "model.embed_vision.",
+    // Hy4.1-flash vision tower + rmsnorm MLP adapter (`vit.*`).
+    "vit.",
 ];
 
 /// `true` for tensors that belong to a vision tower or its projector.
@@ -57,5 +59,8 @@ mod tests {
         assert!(is_vision_tensor("patch_merger.merging_layer.weight"));
         assert!(!is_vision_tensor("model.layers.0.self_attn.q_proj.weight"));
         assert!(!is_vision_tensor("lm_head.weight"));
+        assert!(is_vision_tensor("vit.embeddings.patch_embedding.weight"));
+        assert!(is_vision_tensor("vit.perceive.image_newline"));
+        assert!(!is_vision_tensor("model.layers.0.mlp.gate_proj.weight"));
     }
 }

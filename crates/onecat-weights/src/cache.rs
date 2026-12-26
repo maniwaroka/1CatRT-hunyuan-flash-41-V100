@@ -82,14 +82,24 @@ pub(crate) fn pack_tag(base: &str, opts: &HfPackOptions) -> Result<String> {
         && opts.layer_split.is_none()
     {
         // Preserve the original cache identity for ordinary packs without overlays.
+        let hq8 = base == "auto_hy41_hybrid"
+            && opts.hy41_dense_mode == crate::pack_hy41::Hy41DenseMode::Hq8;
         return Ok(if opts.prepack_qpn2 {
-            format!("{base}_{:016x}", fnv1a_64(b"|||1"))
+            let salt = if hq8 { b"|||hq8".as_slice() } else { b"|||1".as_slice() };
+            format!("{base}_{:016x}", fnv1a_64(salt))
+        } else if hq8 {
+            format!("{base}_hq8")
         } else {
             base.to_owned()
         });
     }
     let mut h = Fnv1a128::new();
     h.update(&[u8::from(opts.prepack_qpn2), u8::from(opts.dedup_replicated)]);
+    if base.starts_with("auto_hy41") {
+        h.update(&[u8::from(
+            opts.hy41_dense_mode == crate::pack_hy41::Hy41DenseMode::Hq8,
+        )]);
+    }
     h.update_lp(opts.layer_split.as_deref().unwrap_or_default().as_bytes());
     for source in sources {
         h.update(&[u8::from(source.is_some())]);

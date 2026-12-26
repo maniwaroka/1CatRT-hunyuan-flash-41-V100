@@ -57,13 +57,18 @@ impl KvCodecKind {
     pub fn parse_str(s: &str) -> anyhow::Result<Self> {
         match s.to_ascii_lowercase().as_str() {
             "fp16" | "f16" => Ok(Self::Fp16),
-            "int8" | "int8_per_token_head" | "i8" => Ok(Self::Int8PerTokenHead),
+            // `hq8` / `hq8_int8` / `hq8_a` are Hy4.1's HQ8-like A format (per-token int8
+            // codes + 2 FP16 part scales, no WHT); they map to the existing INT8 codec kind
+            // (Hy4.1 validates that it is used with an active Host-KV tier).
+            "int8" | "int8_per_token_head" | "i8" | "hq8" | "hq8_int8" | "hq8_a" => {
+                Ok(Self::Int8PerTokenHead)
+            }
             "fp8" | "fp8_e4m3" | "e4m3" => Ok(Self::Fp8E4m3),
             "nvfp4" | "nvfp4_planar" | "fp4" => Ok(Self::Nvfp4Planar),
             "tq4" | "tq4_nc" | "turboquant_4bit_nc" => Ok(Self::Tq4Nc),
             other => {
                 anyhow::bail!(
-                    "unsupported kv_codec '{other}' (expected fp16, int8, fp8, nvfp4, tq4_nc)"
+                    "unsupported kv_codec '{other}' (expected fp16, int8/hq8, fp8, nvfp4, tq4_nc)"
                 )
             }
         }
@@ -184,6 +189,9 @@ mod tests {
             KvCodecKind::parse_str("int8_per_token_head").unwrap(),
             KvCodecKind::Int8PerTokenHead
         );
+        for alias in ["hq8", "HQ8", "hq8_int8", "hq8_a"] {
+            assert_eq!(KvCodecKind::parse_str(alias).unwrap(), KvCodecKind::Int8PerTokenHead);
+        }
         assert_eq!(KvCodecKind::parse_str("fp8").unwrap(), KvCodecKind::Fp8E4m3);
         assert_eq!(
             KvCodecKind::parse_str("nvfp4").unwrap(),

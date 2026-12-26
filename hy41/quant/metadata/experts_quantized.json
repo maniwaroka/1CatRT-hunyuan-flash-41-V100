@@ -1,0 +1,130 @@
+{
+ "format": "hy41-experts-nvfp4-ggml-v2-split3",
+ "source_tensors": "model.layers.{1..41}.mlp.experts.{gate_up_proj,down_proj}",
+ "slot_index": "(layer-1)*512 + expert",
+ "layers": 41,
+ "experts_per_layer": 512,
+ "total_experts": 20992,
+ "slot_bytes": 3981328,
+ "layout": "gate|up|down three NVFP4 matrices; HF fused gate_up split by rows: gate=[:1536], up=[1536:]",
+ "gate": {
+  "shape": [
+   1536,
+   1536
+  ],
+  "blocks": 36864,
+  "block_bytes": 36,
+  "bytes": 1327104
+ },
+ "up": {
+  "shape": [
+   1536,
+   1536
+  ],
+  "blocks": 36864,
+  "block_bytes": 36,
+  "bytes": 1327104
+ },
+ "down": {
+  "shape": [
+   1536,
+   1536
+  ],
+  "blocks": 36864,
+  "block_bytes": 36,
+  "bytes": 1327104
+ },
+ "tail": [
+  "f32 gate_scale",
+  "f32 up_scale",
+  "f32 down_scale",
+  "f32 reserved=0"
+ ],
+ "nvfp4": {
+  "code": "E2M1",
+  "scale": "UE4M3 per 16 values",
+  "matrix_scale": "f32",
+  "rounding": "Basalt/ModelOpt fp4q_rows (MSE scale search, 25 candidates)"
+ },
+ "bytes": 83576037376,
+ "bpw": 4.5000180844907405,
+ "sha256": "efdc84300e7423c5f395064b91995b07df6c41afbd25632ac5b19c510f032689",
+ "done": 20992,
+ "validation": [
+  {
+   "layer": 1,
+   "expert": 0,
+   "projection": "gate_up",
+   "nrmse": 0.08122993508642493
+  },
+  {
+   "layer": 1,
+   "expert": 0,
+   "projection": "down",
+   "nrmse": 0.07942749197158698
+  },
+  {
+   "layer": 1,
+   "expert": 511,
+   "projection": "gate_up",
+   "nrmse": 0.08122724694932981
+  },
+  {
+   "layer": 1,
+   "expert": 511,
+   "projection": "down",
+   "nrmse": 0.0811664884336003
+  },
+  {
+   "layer": 14,
+   "expert": 0,
+   "projection": "gate_up",
+   "nrmse": 0.08121634485393321
+  },
+  {
+   "layer": 14,
+   "expert": 0,
+   "projection": "down",
+   "nrmse": 0.08120140324600866
+  },
+  {
+   "layer": 21,
+   "expert": 256,
+   "projection": "gate_up",
+   "nrmse": 0.08121610549316333
+  },
+  {
+   "layer": 21,
+   "expert": 256,
+   "projection": "down",
+   "nrmse": 0.08122484356927452
+  },
+  {
+   "layer": 31,
+   "expert": 511,
+   "projection": "gate_up",
+   "nrmse": 0.08122834467625692
+  },
+  {
+   "layer": 31,
+   "expert": 511,
+   "projection": "down",
+   "nrmse": 0.08117747979763612
+  },
+  {
+   "layer": 41,
+   "expert": 0,
+   "projection": "gate_up",
+   "nrmse": 0.0812309470014624
+  },
+  {
+   "layer": 41,
+   "expert": 0,
+   "projection": "down",
+   "nrmse": 0.08123735151202352
+  }
+ ],
+ "output": "experts.nvfp4.bin",
+ "source_dir": "models/hy41-flash/bf16",
+ "created": "2026-12-25T01:17:32+0800"
+}

@@ -100,6 +100,10 @@ fn eval_str_method(s: &str, method: &str, args: &[Value]) -> Result<Value, Error
             }
             Ok(Value::from(items.join(s)))
         }
+        // Python-style positional `str.format` used by HF chat templates such as
+        // Hy4.1 (`'<think{}>'.format(':opensource')`). Supports `{}` / `{N}`
+        // placeholders plus `{{` / `}}` escapes; format specs are rejected.
+        "format" => eval_str_format(s, args),
         _ => Err(Error::from(ErrorKind::UnknownMethod)),
     }
 }
@@ -151,6 +155,70 @@ fn eval_seq_method(value: &Value, method: &str, args: &[Value]) -> Result<Value,
         }
         _ => Err(Error::from(ErrorKind::UnknownMethod)),
     }
+}
+
+
+fn eval_str_format(s: &str, args: &[Value]) -> Result<Value, Error> {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    let mut auto = 0usize;
+    while let Some(ch) = chars.next() {
+        if ch == '{' {
+            if chars.peek() == Some(&'{') {
+                chars.next();
+                out.push('{');
+                continue;
+            }
+            let mut spec = String::new();
+            let mut closed = false;
+            for inner in chars.by_ref() {
+                if inner == '}' {
+                    closed = true;
+                    break;
+                }
+                spec.push(inner);
+            }
+            if !closed || spec.contains(':') || spec.contains('!') {
+                return Err(Error::new(
+                    ErrorKind::InvalidOperation,
+                    "unsupported format placeholder in str.format",
+                ));
+            }
+            let index = if spec.is_empty() {
+                let i = auto;
+                auto += 1;
+                i
+            } else {
+                spec.parse::<usize>().map_err(|_| {
+                    Error::new(
+                        ErrorKind::InvalidOperation,
+                        format!("str.format placeholder '{{{spec}}}' is not positional"),
+                    )
+                })?
+            };
+            let value = args.get(index).ok_or_else(|| {
+                Error::new(
+                    ErrorKind::InvalidOperation,
+                    format!("str.format missing argument {index}"),
+                )
+            })?;
+            let text = value.as_str().map_or_else(|| value.to_string(), str::to_string);
+            out.push_str(&text);
+        } else if ch == '}' {
+            if chars.peek() == Some(&'}') {
+                chars.next();
+                out.push('}');
+            } else {
+                return Err(Error::new(
+                    ErrorKind::InvalidOperation,
+                    "single '}' in str.format",
+                ));
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    Ok(Value::from(out))
 }
 
 #[derive(Clone, Copy)]
@@ -465,4 +533,17 @@ fn require_str<'a>(val: &'a Value, method: &str) -> Result<&'a str, Error> {
             format!("{method} expects a string argument"),
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn python_format_positional_and_escapes() {
+        let out = eval_str_format("a{}b{1}{{c}}", &[Value::from("X"), Value::from(7i64)]).unwrap();
+        assert_eq!(out.as_str().unwrap(), "aXb7{c}");
+        assert!(eval_str_format("{2}", &[Value::from("x")]).is_err());
+        assert!(eval_str_format("{x}", &[Value::from("x")]).is_err());
+    }
 }

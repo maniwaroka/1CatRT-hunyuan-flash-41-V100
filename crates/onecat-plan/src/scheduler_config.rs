@@ -190,6 +190,15 @@ pub struct SchedulerPolicyConfig {
     /// Smaller prefill chunks for short prompts (`None`: every prompt uses `--prefill-chunk`).
     #[serde(default)]
     pub short_prompt_chunking: Option<ShortPromptChunking>,
+    /// Hy4.1 L1 GPU hot KV pool upper bound in blocks (`0` = planner upper bound).
+    /// At runtime the pool is additionally capped by actual free VRAM after all scratch/DFly
+    /// buffers are allocated, keeping `hy41_hot_reserve_gb` GiB free. Default 3072 blocks
+    /// (49,152 tokens) keeps <=48K prompts fully on the GPU fast path while leaving headroom.
+    #[serde(default = "default_hy41_hot_blocks")]
+    pub hy41_hot_blocks: usize,
+    /// GPU VRAM headroom (GiB) kept free when sizing the Hy4.1 L1 hot KV pool.
+    #[serde(default = "default_hy41_hot_reserve_gb")]
+    pub hy41_hot_reserve_gb: f32,
     /// Lockstep Attention-DP x Global-EP and L3 NVMe topology knobs.
     #[serde(default)]
     pub topology: TopologyConfig,
@@ -211,6 +220,14 @@ fn default_prefill_lane() -> bool {
     false
 }
 
+fn default_hy41_hot_blocks() -> usize {
+    3072
+}
+
+fn default_hy41_hot_reserve_gb() -> f32 {
+    2.0
+}
+
 impl Default for SchedulerPolicyConfig {
     fn default() -> Self {
         Self {
@@ -225,6 +242,8 @@ impl Default for SchedulerPolicyConfig {
             auto_l2_state_pool: true,
             prefill_lane: false,
             short_prompt_chunking: None,
+            hy41_hot_blocks: default_hy41_hot_blocks(),
+            hy41_hot_reserve_gb: default_hy41_hot_reserve_gb(),
             topology: TopologyConfig::default(),
         }
     }
@@ -248,6 +267,20 @@ impl SchedulerPolicyConfig {
             bail!(
                 "--prefix-state-vram-ratio must be in [{MIN_PREFIX_STATE_VRAM_RATIO}, {MAX_PREFIX_STATE_VRAM_RATIO}] (got {})",
                 self.prefix_state_vram_ratio
+            );
+        }
+        if !self.hy41_hot_reserve_gb.is_finite()
+            || !(0.25..=8.0).contains(&self.hy41_hot_reserve_gb)
+        {
+            bail!(
+                "--hy41-hot-reserve-gb must be in [0.25, 8.0] (got {})",
+                self.hy41_hot_reserve_gb
+            );
+        }
+        if self.hy41_hot_blocks > 65_536 {
+            bail!(
+                "--hy41-hot-blocks must be <= 65536 (got {})",
+                self.hy41_hot_blocks
             );
         }
         Ok(())

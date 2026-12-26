@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
+// onecat-loc-exempt: Cohesive engine telemetry/dispatch/init-report types hub shared across rank workers and serve status
 // Copyright (c) 2025-2026 1CatAI and contributors
 // 1Cat-vLLM 2.0.0 — Engine telemetry, sleep/wake lifecycle types, worker dispatch & prompt helpers.
 
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, bail};
 use onecat_kv::{
     HiCacheEvictOp, HiCachePrefetchOp, HybridCacheTierMetrics, L2StateMetrics, StateL2DemoteOp,
-    StateL2PromoteOp, UnitEvictionStats,
+    L3LoadPlan, L3SavePlan, StateL2PromoteOp, UnitEvictionStats,
 };
 use onecat_models::blocks::{PoolingStrategy, step_io};
 use onecat_models::{
@@ -78,6 +79,8 @@ pub struct EngineStats {
     pub prefix_cache_hits: u64,
     pub prefix_cache_lookups: u64,
     pub prefix_state_tiers: Option<HybridCacheTierMetrics>,
+    /// Persistent SSD L3 prefix-cache telemetry (entries/bytes/hits/writes/evictions/latency).
+    pub l3_prefix: Option<onecat_kv::L3PrefixMetrics>,
     pub prefix_state_l2: L2StateMetrics,
     pub prefix_unit_eviction: UnitEvictionStats,
     pub hicache_l2_blocks: usize,
@@ -123,6 +126,8 @@ pub(super) struct StepDispatch {
     pub(super) tail_saves: Vec<(i32, i32, i32)>,
     pub(super) hicache_evict_ops: Vec<HiCacheEvictOp>,
     pub(super) hicache_prefetch_ops: Vec<HiCachePrefetchOp>,
+    pub(super) l3_loads: Vec<L3LoadPlan>,
+    pub(super) l3_saves: Vec<L3SavePlan>,
     pub(super) state_l2_demote_ops: Vec<StateL2DemoteOp>,
     pub(super) state_l2_promote_ops: Vec<StateL2PromoteOp>,
     pub(super) dirty_kv_generations: Vec<(i32, u64)>,
@@ -441,6 +446,12 @@ pub(super) struct RankInitReport {
     pub(super) supports_decode_frontier_checkpoints: bool,
     pub(super) supports_embeddings: bool,
     pub(super) has_vision_tower: bool,
+    /// Bytes of one per-rank KV block for the persistent SSD L3 prefix cache (0 = unsupported).
+    pub(super) l3_kv_block_bytes: usize,
+    /// Serialized IndexPool state blob bytes at `max_context` (0 = unsupported).
+    pub(super) l3_state_max_bytes: usize,
+    /// Whether all TP ranks hold byte-identical KV blocks + hybrid state (L3 dedup to 1 copy).
+    pub(super) l3_shared_tp_replicas: bool,
 }
 
 pub(crate) struct SharedState {
@@ -641,7 +652,7 @@ pub(super) struct LoopMetrics {
     pub(super) last_prefill_tps: f64,
     pub(super) last_decode_tps: f64,
     pub(super) last_published_running: usize,
-    pub(super) last_digest_key: (usize, usize, u64, u64),
+    pub(super) last_digest_key: (usize, usize, u64, u64, usize, u64, u64, u64),
     pub(super) dirty: bool,
     pub(super) last_publish: Instant,
 }
@@ -657,7 +668,16 @@ impl LoopMetrics {
             last_prefill_tps: 0.0,
             last_decode_tps: 0.0,
             last_published_running: 0,
-            last_digest_key: (usize::MAX, usize::MAX, u64::MAX, u64::MAX),
+            last_digest_key: (
+                usize::MAX,
+                usize::MAX,
+                u64::MAX,
+                u64::MAX,
+                usize::MAX,
+                u64::MAX,
+                u64::MAX,
+                u64::MAX,
+            ),
             dirty: false,
             last_publish: Instant::now(),
         }
@@ -669,11 +689,18 @@ impl LoopMetrics {
         scheduler: &ContinuousScheduler,
         mtp_steps: usize,
     ) {
+        let l3k = scheduler.l3_metrics().map_or((0usize, 0u64, 0u64, 0u64), |m| {
+            (m.entries, m.bytes_used, m.hits, m.writes + m.evictions)
+        });
         let digest_key = (
             scheduler.l1_cached_blocks(),
             scheduler.l2_cached_blocks(),
             scheduler.prefix_cache_hits(),
             scheduler.prefix_cache_lookups(),
+            l3k.0,
+            l3k.1,
+            l3k.2,
+            l3k.3,
         );
         let refresh = digest_key != self.last_digest_key;
         update_stats(
@@ -771,6 +798,7 @@ pub(super) fn update_stats(
     st.prefix_cache_hits = scheduler.prefix_cache_hits();
     st.prefix_cache_lookups = scheduler.prefix_cache_lookups();
     st.prefix_state_tiers = scheduler.hybrid_cache_tier_metrics();
+    st.l3_prefix = scheduler.l3_metrics();
     st.prefix_state_l2 = scheduler.l2_state_metrics();
     st.prefix_unit_eviction = scheduler.unit_eviction_stats();
     let hm = scheduler.hicache_metrics();

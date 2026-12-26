@@ -6,7 +6,7 @@ use onecat_ops::DeviceInfo;
 use serde_json::json;
 
 use super::SM70ExecutionPlan;
-use crate::{EngineConfig, KvCodecKind, ModelConfig};
+use crate::{EngineConfig, KvCodecKind, ModelConfig, PrefixStateKind};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 
@@ -45,6 +45,26 @@ fn deepseek_v41_cfg() -> ModelConfig {
         "num_experts_per_tok": 8,
         "moe_intermediate_size": 1536,
         "shared_expert_intermediate_size": 1536
+    }))
+    .unwrap()
+}
+
+fn hy41_cfg() -> ModelConfig {
+    ModelConfig::from_json_value(&json!({
+        "architectures": ["HYV4FlashForConditionalGeneration"],
+        "model_type": "hy_v4_flash",
+        "text_config": {
+            "model_type": "hy_v4_flash",
+            "vocab_size": 120832,
+            "hidden_size": 3072,
+            "num_hidden_layers": 42,
+            "num_attention_heads": 32,
+            "num_key_value_heads": 32,
+            "head_dim": 64,
+            "max_position_embeddings": 1048576,
+            "rms_norm_eps": 1e-5,
+            "tie_word_embeddings": false
+        }
     }))
     .unwrap()
 }
@@ -527,5 +547,182 @@ fn a_host_backed_kv_pool_leaves_its_prefix_share_to_the_states() {
     assert!(
         small.prefix_state.l2_host_bytes_per_rank * 2
             <= small.host_kv.prefix_hicache_bytes_per_rank
+    );
+}
+
+/// Hy4.1 prefix caching is enabled at every context. Up to the 2048-token DSA causal limit the
+/// runner keeps no IndexPool state and the engine uses the pure-attention radix path; above it
+/// the M1.5 IndexPool state is snapshotted in host RAM (0 GPU bytes, so KV capacity is intact).
+#[test]
+fn hy41_prefix_cache_enabled_at_all_contexts_with_host_ram_indexpool_state() {
+    let cfg = hy41_cfg();
+    let devices = full_mesh_v100s(4);
+    let plan_at = |max_context: usize| {
+        SM70ExecutionPlan::resolve(
+            &EngineConfig {
+                tp_size: 4,
+                max_context,
+                kv_codec: KvCodecKind::Fp16,
+                ..EngineConfig::default()
+            },
+            &devices,
+            &cfg,
+        )
+        .unwrap()
+    };
+
+    let short = plan_at(2048);
+    assert!(short.enable_prefix_cache, "short-context prefix cache must stay on");
+    assert_eq!(short.prefix_state.kind, PrefixStateKind::None);
+    assert_eq!(short.prefix_state.gpu_bytes_per_slot, 0);
+    assert_eq!(short.prefix_state.host_bytes_per_slot, 0);
+    assert_eq!(short.prefix_state.l1_gpu_slots, 0);
+    assert!(short.prefix_state.l2_host_slots == 0);
+
+    let long = plan_at(8192);
+    assert!(long.enable_prefix_cache, ">2048 prefix cache must be enabled");
+    assert_eq!(long.prefix_state.kind, PrefixStateKind::Recurrent);
+    // Host-RAM snapshots only: no GPU state slots or L2 host slabs are planned.
+    assert_eq!(long.prefix_state.gpu_bytes_per_slot, 0);
+    assert_eq!(long.prefix_state.l1_gpu_slots, 0);
+    assert_eq!(long.prefix_state.l2_host_slots, 0);
+    assert!(long.prefix_state.host_bytes_per_slot > 0);
+    // 12 DSA layers x (ceil(8192/4)+2 pools + 4 tail rows) x 128 F16.
+    assert_eq!(
+        long.prefix_state.host_bytes_per_slot,
+        12 * (2050 + 4) * 128 * 2
+    );
+    // A 61,440-token context fits its whole snapshot in ~45 MiB of host RAM.
+    let huge = plan_at(61_440);
+    assert!(huge.enable_prefix_cache);
+    assert_eq!(huge.prefix_state.kind, PrefixStateKind::Recurrent);
+    assert_eq!(
+        huge.prefix_state.host_bytes_per_slot,
+        12 * (15_360 + 2 + 4) * 128 * 2
+    );
+    assert!(huge.prefix_state.host_bytes_per_slot < 64 * 1024 * 1024);
+
+    // Auto context resolves above 2048 on 4x32GB -> IndexPool state active.
+    let auto = plan_at(0);
+    assert!(auto.max_context > 2048);
+    assert!(auto.enable_prefix_cache);
+    assert_eq!(auto.prefix_state.kind, PrefixStateKind::Recurrent);
+
+    // `--no-prefix-cache` keeps the state kind but turns prefix reuse off.
+    let disabled = SM70ExecutionPlan::resolve(
+        &EngineConfig {
+            tp_size: 4,
+            max_context: 8192,
+            kv_codec: KvCodecKind::Fp16,
+            enable_prefix_cache: false,
+            ..EngineConfig::default()
+        },
+        &devices,
+        &cfg,
+    )
+    .unwrap();
+    assert!(!disabled.enable_prefix_cache);
+    assert_eq!(disabled.prefix_state.kind, PrefixStateKind::Recurrent);
+    assert_eq!(disabled.prefix_state.l1_gpu_slots, 0);
+
+    // Pure-attention families keep their old state classification.
+    assert!(!cfg.has_prefix_state_at(2048));
+    assert!(cfg.has_prefix_state_at(2049));
+    assert!(cfg.has_prefix_state_at(1_048_576));
+}
+
+/// Hy4.1 `--kv-codec fp8` is only valid with an active Host-KV tier (`--hicache-gb > 0`):
+/// authoritative Host/L3 pages become FP8 E4M3 (378 KiB/block) while the GPU hot pool stays
+/// FP16; at the same 24 GiB shared budget capacity doubles (33,288 -> 66,576 blocks).
+#[test]
+fn hy41_fp8_kv_requires_host_kv_and_doubles_host_capacity() {
+    let cfg = hy41_cfg();
+    let devices = full_mesh_v100s(4);
+    let resolve = |kv_codec: KvCodecKind, hicache_cpu_gb: f32| {
+        SM70ExecutionPlan::resolve(
+            &EngineConfig {
+                tp_size: 4,
+                max_context: 102_400,
+                kv_codec,
+                hicache_cpu_gb,
+                ..EngineConfig::default()
+            },
+            &devices,
+            &cfg,
+        )
+    };
+    let err = resolve(KvCodecKind::Fp8E4m3, 0.0)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("--kv-codec fp8_e4m3"), "{err}");
+    assert!(err.contains("--hicache-gb > 0"), "{err}");
+    assert!(err.contains("FP16 GPU hot pool"), "{err}");
+
+    let fp8 = resolve(KvCodecKind::Fp8E4m3, 24.0).unwrap();
+    assert_eq!(fp8.kv_codec, KvCodecKind::Fp8E4m3);
+    assert_eq!(fp8.host_kv.mode, crate::host_kv_budget::HostKvTierMode::UnifiedActiveSparse);
+    assert_eq!(fp8.host_kv.total_virtual_blocks, 66_576);
+    assert_eq!(fp8.host_kv.total_capacity_tokens, 1_065_216);
+    assert_eq!(fp8.host_kv.l1_hot_virtual_blocks, crate::host_kv_budget::HY41_MAX_HOT_BLOCKS);
+    assert_eq!(fp8.host_kv.active_host_bytes_per_rank, 24 * (1024 * 1024 * 1024));
+    assert_eq!(fp8.enable_prefix_cache, true);
+
+    let fp16 = resolve(KvCodecKind::Fp16, 24.0).unwrap();
+    assert_eq!(fp16.host_kv.total_virtual_blocks, 33_288);
+    assert_eq!(fp8.host_kv.total_virtual_blocks, 2 * fp16.host_kv.total_virtual_blocks);
+}
+
+/// Hy4.1 `--kv-codec hq8` (alias -> INT8 HQ8-like A: per-token int8 codes + 2 FP16 scales,
+/// no WHT) requires an active Host-KV tier; GPU hot pool stays FP16. Capacities: 6 GiB ->
+/// 16,529 blocks/264,464 tok; 24 GiB -> 66,117/1,057,872; 48 GiB -> 132,234/2,115,744.
+#[test]
+fn hy41_hq8_kv_requires_host_kv_and_uses_389760b_pages() {
+    let cfg = hy41_cfg();
+    let devices = full_mesh_v100s(4);
+    let resolve = |kv_codec: KvCodecKind, hicache_cpu_gb: f32| {
+        SM70ExecutionPlan::resolve(
+            &EngineConfig {
+                tp_size: 4,
+                max_context: 102_400,
+                kv_codec,
+                hicache_cpu_gb,
+                ..EngineConfig::default()
+            },
+            &devices,
+            &cfg,
+        )
+    };
+    let err = resolve(KvCodecKind::Int8PerTokenHead, 0.0)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("hq8|int8"), "{err}");
+    assert!(err.contains("no WHT"), "{err}");
+    assert!(err.contains("FP16 GPU hot pool"), "{err}");
+    assert!(err.contains("--hicache-gb > 0"), "{err}");
+
+    let hq8_24 = resolve(KvCodecKind::Int8PerTokenHead, 24.0).unwrap();
+    assert_eq!(hq8_24.kv_codec, KvCodecKind::Int8PerTokenHead);
+    // Health plan_summary / status label shows hq8 for the Hy41 HQ8-like A host pages.
+    assert_eq!(hq8_24.kernels.kv_codec, "hq8");
+    assert_eq!(hq8_24.host_kv.mode, crate::host_kv_budget::HostKvTierMode::UnifiedActiveSparse);
+    assert_eq!(hq8_24.host_kv.total_virtual_blocks, 66_117);
+    assert_eq!(hq8_24.host_kv.total_capacity_tokens, 1_057_872);
+    assert_eq!(hq8_24.host_kv.l1_hot_virtual_blocks, crate::host_kv_budget::HY41_MAX_HOT_BLOCKS);
+    assert_eq!(hq8_24.host_kv.active_host_bytes_per_rank, 24 * (1024 * 1024 * 1024));
+
+    let hq8_48 = resolve(KvCodecKind::Int8PerTokenHead, 48.0).unwrap();
+    assert_eq!(hq8_48.host_kv.total_virtual_blocks, 132_234);
+    assert_eq!(hq8_48.host_kv.total_capacity_tokens, 2_115_744);
+
+    // FP16 / FP8 capacities and labels unchanged.
+    let fp16 = resolve(KvCodecKind::Fp16, 24.0).unwrap();
+    assert_eq!(fp16.host_kv.total_virtual_blocks, 33_288);
+    assert_eq!(fp16.kernels.kv_codec, "fp16");
+    let fp8 = resolve(KvCodecKind::Fp8E4m3, 24.0).unwrap();
+    assert_eq!(fp8.host_kv.total_virtual_blocks, 66_576);
+    assert_eq!(fp8.kernels.kv_codec, "fp8_e4m3");
+    assert_eq!(
+        crate::config::KvCodecKind::parse_str("hq8").unwrap(),
+        KvCodecKind::Int8PerTokenHead
     );
 }

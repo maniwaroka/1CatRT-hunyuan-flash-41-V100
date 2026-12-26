@@ -95,6 +95,28 @@ fn qwen2_dense_cfg() -> ModelConfig {
     .unwrap()
 }
 
+/// Hy4.1-flash: the M1.5 IndexPool above 2048 tokens keeps pooled keys + tail outside the KV
+/// blocks, so a prefix hit above that limit must restore the host snapshot state.
+fn hy41_flash_cfg() -> ModelConfig {
+    ModelConfig::from_json_value(&json!({
+        "architectures": ["HYV4FlashForConditionalGeneration"],
+        "model_type": "hy_v4_flash",
+        "text_config": {
+            "model_type": "hy_v4_flash",
+            "vocab_size": 120832,
+            "hidden_size": 3072,
+            "num_hidden_layers": 42,
+            "num_attention_heads": 32,
+            "num_key_value_heads": 32,
+            "head_dim": 64,
+            "max_position_embeddings": 1048576,
+            "rms_norm_eps": 1e-5,
+            "tie_word_embeddings": false
+        }
+    }))
+    .unwrap()
+}
+
 /// A resolved plan only supplies the scheduler sizes `build_pp_scheduler` reads.
 fn pp_plan(pd_role: PdRole) -> SM70ExecutionPlan {
     let gib = 1024u64 * 1024 * 1024;
@@ -123,17 +145,22 @@ fn pp_plan(pd_role: PdRole) -> SM70ExecutionPlan {
     plan
 }
 
-fn single_node_scheduler(model_cfg: &ModelConfig, num_prefix_slots: usize) -> ContinuousScheduler {
+fn single_node_scheduler_ctx(
+    model_cfg: &ModelConfig,
+    num_prefix_slots: usize,
+    max_context: usize,
+    has_gdn: bool,
+) -> ContinuousScheduler {
     let cfg = SchedulerRebuildConfig {
         block_size: 16,
         max_concurrency: ACTIVE_STATE_SLOTS,
         prefill_chunk: 64,
-        max_context: 4096,
+        max_context,
         vocab_size: 64,
         hidden_size: 4,
         allow_prefix_reuse_base: true,
         // Same derivation as `OnecatEngine::start_with_scheduler_config`.
-        has_gdn: model_cfg.has_recurrent_prefix_state(),
+        has_gdn,
         model_family: model_cfg.family,
         hicache_cpu_gb: 0.0,
         spec_dynamic: false,
@@ -144,6 +171,7 @@ fn single_node_scheduler(model_cfg: &ModelConfig, num_prefix_slots: usize) -> Co
         eos_token_ids: vec![EOS],
         prefill_lane: None,
         scheduler_policy: Default::default(),
+        l3_prefix: None,
     };
     cfg.build(
         KV_BLOCKS,
@@ -154,6 +182,15 @@ fn single_node_scheduler(model_cfg: &ModelConfig, num_prefix_slots: usize) -> Co
         0,
         0,
         0,
+    )
+}
+
+fn single_node_scheduler(model_cfg: &ModelConfig, num_prefix_slots: usize) -> ContinuousScheduler {
+    single_node_scheduler_ctx(
+        model_cfg,
+        num_prefix_slots,
+        4096,
+        model_cfg.has_recurrent_prefix_state(),
     )
 }
 
@@ -325,6 +362,54 @@ fn pd_decode_local_prefill_does_not_reuse_prefix_without_state() {
     assert!(plan.enable_prefix_cache);
 }
 
+/// Hy4.1 above the 2048-token IndexPool limit: the engine must build the hybrid prefix cache and
+/// restore the pooled-key/tail state snapshot on a prefix hit so the repeated prompt reaches the
+/// same state as a cold prefill.
+#[test]
+fn hy41_long_context_state_slots_keep_prefix_reuse_with_restore() {
+    let cfg = hy41_flash_cfg();
+    assert!(cfg.has_prefix_state_at(4096));
+    assert!(!cfg.has_prefix_state_at(2048));
+    let sched = single_node_scheduler_ctx(&cfg, 8, 4096, cfg.has_prefix_state_at(4096));
+    assert!(sched.prefix_reuse_enabled());
+    let cached = assert_repeat_matches_cold(sched, "hy41 >2048, 8 slots");
+    // Replay boundary for the 70-token prompt at block_size 16: state saved at token 64.
+    assert_eq!(
+        cached, 64,
+        "long-context repeat must hit the saved state checkpoint"
+    );
+}
+
+/// Hy4.1 above 2048 with zero host snapshot slots must not reuse a prefix (the state could not
+/// be restored) and must still recompute the cold result.
+#[test]
+fn hy41_long_context_zero_state_slots_disables_prefix_reuse() {
+    let cfg = hy41_flash_cfg();
+    let sched = single_node_scheduler_ctx(&cfg, 0, 4096, cfg.has_prefix_state_at(4096));
+    assert!(!sched.prefix_reuse_enabled());
+    let cached = assert_repeat_matches_cold(sched, "hy41 >2048, 0 slots");
+    assert_eq!(cached, 0);
+}
+
+/// Hy4.1 at or below the 2048-token IndexPool limit keeps the pure-attention radix path: prefix
+/// reuse needs no state snapshot slots and resets the ephemeral per-step state like any other
+/// pure-attention family.
+#[test]
+fn hy41_short_context_prefix_reuse_needs_no_state_slots() {
+    let cfg = hy41_flash_cfg();
+    assert!(!cfg.has_prefix_state_at(2048));
+    let mut sched = single_node_scheduler_ctx(&cfg, 0, 2048, cfg.has_prefix_state_at(2048));
+    assert!(sched.prefix_reuse_enabled());
+    // The pure-attention path has no persistent state to restore (the model's ephemeral state
+    // is reset per request), so only the KV prefix hit is checked here.
+    let tok = dummy_tokenizer();
+    let mut model = StatefulModel::default();
+    let cold = run_request(&mut sched, &mut model, 1, &prompt(), &tok);
+    assert_eq!(cold.cached_tokens, 0);
+    let repeat = run_request(&mut sched, &mut model, 2, &prompt(), &tok);
+    assert_eq!(repeat.cached_tokens, 64);
+}
+
 /// What a node reports and pins at startup when prefix reuse depends on state snapshot slots.
 mod startup_gates {
     use onecat_plan::{PrefixStateBudget, PrefixStateKind};
@@ -384,3 +469,6 @@ mod startup_gates {
         assert!(!rank_state_slab_enabled(&plan, &dense, 0, 0));
     }
 }
+
+
+mod l3_tests;

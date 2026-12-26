@@ -10,6 +10,7 @@ mod muse_glimmer_chat;
 use std::fs;
 use std::path::Path;
 
+use minijinja::value::Kwargs;
 use minijinja::{Environment, Error as MiniJinjaError, ErrorKind, UndefinedBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -609,6 +610,63 @@ fn make_env<'s>() -> Environment<'s> {
     env.add_function("strftime_now", |fmt: String| -> String {
         format_utc_now(&fmt)
     });
+    // Python Jinja `tojson(ensure_ascii=False)` is used by official HF templates
+    // (e.g. Hy4.1 tool declarations). Minijinja's builtin only accepts `indent`; this
+    // wrapper accepts the Python keyword while preserving builtin behavior otherwise.
+    env.add_filter(
+        "tojson",
+        |value: minijinja::Value, kwargs: Kwargs| -> Result<minijinja::Value, MiniJinjaError> {
+            if kwargs.has("ensure_ascii") {
+                let ensure_ascii: Option<bool> = kwargs.get("ensure_ascii")?;
+                let indent: Option<minijinja::Value> = kwargs.get("indent")?;
+                kwargs.assert_all_used()?;
+                let indent = match indent {
+                    None => None,
+                    Some(ref v) => match bool::try_from(v.clone()).ok() {
+                        Some(true) => Some(2usize),
+                        Some(false) => None,
+                        None => Some(usize::try_from(v.clone()).map_err(|_| {
+                            MiniJinjaError::new(ErrorKind::InvalidOperation, "invalid tojson indent")
+                        })?),
+                    },
+                };
+                let mut out = Vec::<u8>::new();
+                if let Some(indent) = indent {
+                    let indentation = " ".repeat(indent);
+                    let formatter = serde_json::ser::PrettyFormatter::with_indent(indentation.as_bytes());
+                    let mut ser = serde_json::Serializer::with_formatter(&mut out, formatter);
+                    serde::Serialize::serialize(&value, &mut ser).map_err(|e| {
+                        MiniJinjaError::new(ErrorKind::InvalidOperation, "cannot serialize to JSON")
+                            .with_source(e)
+                    })?;
+                } else {
+                    serde_json::to_writer(&mut out, &value).map_err(|e| {
+                        MiniJinjaError::new(ErrorKind::InvalidOperation, "cannot serialize to JSON")
+                            .with_source(e)
+                    })?;
+                }
+                let mut text = String::from_utf8(out).unwrap_or_default();
+                if ensure_ascii != Some(false) {
+                    // Python `ensure_ascii=True` (the default): escape non-ASCII as \uXXXX.
+                    let mut escaped = String::with_capacity(text.len());
+                    for ch in text.chars() {
+                        if ch.is_ascii() {
+                            escaped.push(ch);
+                        } else {
+                            let mut buf = [0u16; 2];
+                            for unit in ch.encode_utf16(&mut buf) {
+                                escaped.push_str(&format!("\\u{unit:04x}"));
+                            }
+                        }
+                    }
+                    text = escaped;
+                }
+                Ok(minijinja::Value::from(text))
+            } else {
+                minijinja::filters::tojson(&value, None, kwargs)
+            }
+        },
+    );
     env
 }
 
@@ -617,6 +675,7 @@ fn make_env<'s>() -> Environment<'s> {
 pub fn detect_implicit_thinking(prompt: &str) -> bool {
     let tail = prompt.trim_end();
     if tail.ends_with("<think>")
+        || tail.ends_with("<think:opensource>")
         || tail.ends_with("[THINK]")
         || tail.ends_with("<|content_thinking|>")
         || tail.ends_with("<|channel>thought")
@@ -629,6 +688,7 @@ pub fn detect_implicit_thinking(prompt: &str) -> bool {
         "<|message_model|>",
         "<|turn>model",
         "<|start_header_id|>assistant<|end_header_id|>",
+        "<｜hy_start:opensource｜>assistant",
         "[/INST]",
     ];
     let Some(gen_anchor) = find_last(prompt, GEN_ANCHORS) else {
@@ -642,6 +702,7 @@ pub fn detect_implicit_thinking(prompt: &str) -> bool {
             &["<|end_message|>", "<|content_text|>"],
         ),
         ("[THINK]", &["[/THINK]"]),
+        ("<think:opensource>", &["</think:opensource>"]),
         ("<think>", &["</think>"]),
     ];
     let after_gen = &prompt[gen_anchor..];

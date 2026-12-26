@@ -44,7 +44,10 @@ typedef enum OnecatDtype {
   ONECAT_DTYPE_INT4_AWQ = 11,
   ONECAT_DTYPE_INT4_GPTQ = 12,
   ONECAT_DTYPE_W8A16 = 13,
-  ONECAT_DTYPE_GGUF_RAW = 14
+  ONECAT_DTYPE_GGUF_RAW = 14,
+  // Hy4.1-native HQ8-32M codes: INT8 [N, K] + separate FP16 per-32 scales,
+  // WHT-32 rotated (layout ONECAT_LAYOUT_HQ8_WHT32).
+  ONECAT_DTYPE_HQ8 = 15
 } OnecatDtype;
 
 // Exact official GGML block-quantization type IDs for native SM70 __dp4a &
@@ -87,7 +90,9 @@ typedef enum OnecatQuantLayout {
   ONECAT_LAYOUT_MXFP4_V41 = 6,        // DeepSeek-V4.1 UE8M0 MXFP4
   ONECAT_LAYOUT_AWQ_QPN = 7,          // WNA16 (AWQ/GPTQ/W8A16) SM70 QPN
   ONECAT_LAYOUT_MARLIN = 8,           // WNA16 SM70 Marlin packed
-  ONECAT_LAYOUT_GGUF_NATIVE = 9       // Native raw GGML block stream
+  ONECAT_LAYOUT_GGUF_NATIVE = 9,      // Native raw GGML block stream
+  ONECAT_LAYOUT_HQ8_WHT32 =
+      10  // HQ8-32M: INT8 [N, K] row-major codes, FP16 [N, K/32] scales, WHT-32
 } OnecatQuantLayout;
 
 typedef enum OnecatMoeActivation {

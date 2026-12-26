@@ -4,7 +4,9 @@
 
 use std::fmt::Write;
 
-use onecat_engine::{L2StateMetrics, SchedulerMetricsSnapshot, SpecTelemetryStats};
+use onecat_engine::{
+    L2StateMetrics, L3PrefixMetrics, SchedulerMetricsSnapshot, SpecTelemetryStats,
+};
 use serde_json::{Value, json};
 
 /// Builds the `/v1/1cat/status` `prefix_cache.l2_state` JSON payload when Premix L2 state tiering is active.
@@ -196,5 +198,80 @@ pub(super) fn append_scheduler_telemetry(
         sc.itl_p95_ms,
         sc.itl_p99_ms,
         sc.itl_max_ms,
+    );
+}
+
+/// Builds the `/v1/1cat/status` `prefix_cache.l3` JSON payload (disabled shape when `None`).
+pub(crate) fn build_l3_prefix_status(m: Option<L3PrefixMetrics>, dir: &str) -> Value {
+    m.map_or_else(
+        || json!({ "enabled": false, "dir": dir }),
+        |m| {
+            json!({
+                "enabled": true,
+                "dir": dir,
+                "entries": m.entries,
+                "bytes_used": m.bytes_used,
+                "max_bytes": m.max_bytes,
+                "hits": m.hits,
+                "misses": m.misses,
+                "validate_failures": m.validate_failures,
+                "writes": m.writes,
+                "write_bytes": m.write_bytes,
+                "read_bytes": m.read_bytes,
+                "evictions": m.evictions,
+                "last_hit_ms": m.last_hit_ms,
+            })
+        },
+    )
+}
+
+/// Appends persistent SSD L3 prefix-cache Prometheus metrics when the disk tier is enabled.
+pub(super) fn append_l3_prefix_telemetry(out: &mut String, escaped: &str, l3: &L3PrefixMetrics) {
+    let _ = writeln!(
+        out,
+        "# HELP onecat_l3_prefix_entries Committed persistent SSD L3 prefix-cache entries.\n\
+         # TYPE onecat_l3_prefix_entries gauge\n\
+         onecat_l3_prefix_entries{{model=\"{escaped}\"}} {}\n\
+         # HELP onecat_l3_prefix_bytes_used Bytes currently occupied by persistent SSD L3 entries.\n\
+         # TYPE onecat_l3_prefix_bytes_used gauge\n\
+         onecat_l3_prefix_bytes_used{{model=\"{escaped}\"}} {}\n\
+         # HELP onecat_l3_prefix_max_bytes Configured persistent SSD L3 budget in bytes.\n\
+         # TYPE onecat_l3_prefix_max_bytes gauge\n\
+         onecat_l3_prefix_max_bytes{{model=\"{escaped}\"}} {}\n\
+         # HELP onecat_l3_prefix_hits_total Cumulative L3 SSD prefix entries validated and restored.\n\
+         # TYPE onecat_l3_prefix_hits_total counter\n\
+         onecat_l3_prefix_hits_total{{model=\"{escaped}\"}} {}\n\
+         # HELP onecat_l3_prefix_misses_total Cumulative L3 SSD prefix lookups that missed or failed validation.\n\
+         # TYPE onecat_l3_prefix_misses_total counter\n\
+         onecat_l3_prefix_misses_total{{model=\"{escaped}\"}} {}\n\
+         # HELP onecat_l3_prefix_validate_failures_total Cumulative L3 SSD entries discarded by checksum validation.\n\
+         # TYPE onecat_l3_prefix_validate_failures_total counter\n\
+         onecat_l3_prefix_validate_failures_total{{model=\"{escaped}\"}} {}\n\
+         # HELP onecat_l3_prefix_writes_total Cumulative L3 SSD entries committed.\n\
+         # TYPE onecat_l3_prefix_writes_total counter\n\
+         onecat_l3_prefix_writes_total{{model=\"{escaped}\"}} {}\n\
+         # HELP onecat_l3_prefix_write_bytes_total Cumulative bytes written to the L3 SSD tier.\n\
+         # TYPE onecat_l3_prefix_write_bytes_total counter\n\
+         onecat_l3_prefix_write_bytes_total{{model=\"{escaped}\"}} {}\n\
+         # HELP onecat_l3_prefix_read_bytes_total Cumulative bytes validated/read from the L3 SSD tier.\n\
+         # TYPE onecat_l3_prefix_read_bytes_total counter\n\
+         onecat_l3_prefix_read_bytes_total{{model=\"{escaped}\"}} {}\n\
+         # HELP onecat_l3_prefix_evictions_total Cumulative L3 SSD entries evicted by the LRU cap.\n\
+         # TYPE onecat_l3_prefix_evictions_total counter\n\
+         onecat_l3_prefix_evictions_total{{model=\"{escaped}\"}} {}\n\
+         # HELP onecat_l3_prefix_last_hit_ms Duration of the last validated L3 SSD prefix hit in milliseconds.\n\
+         # TYPE onecat_l3_prefix_last_hit_ms gauge\n\
+         onecat_l3_prefix_last_hit_ms{{model=\"{escaped}\"}} {:.3}",
+        l3.entries,
+        l3.bytes_used,
+        l3.max_bytes,
+        l3.hits,
+        l3.misses,
+        l3.validate_failures,
+        l3.writes,
+        l3.write_bytes,
+        l3.read_bytes,
+        l3.evictions,
+        l3.last_hit_ms,
     );
 }

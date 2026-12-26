@@ -7,6 +7,17 @@ use base64::Engine as _;
 use super::*;
 
 #[test]
+fn test_smart_resize_ties_round_to_even_like_python() {
+    // Python round(): 2.5 -> 2, 3.5 -> 4, 4.5 -> 4 (factor 32).
+    let g = smart_resize_grid(80, 80, 16, 2, 4096, 4_194_304).unwrap();
+    assert_eq!((g.height, g.width), (64, 64));
+    let g = smart_resize_grid(112, 112, 16, 2, 4096, 4_194_304).unwrap();
+    assert_eq!((g.height, g.width), (128, 128));
+    let g = smart_resize_grid(144, 144, 16, 2, 4096, 4_194_304).unwrap();
+    assert_eq!((g.height, g.width), (128, 128));
+}
+
+#[test]
 fn test_smart_resize_bounds_and_divisibility() {
     let g_small = smart_resize_grid(20, 30, 14, 2, 28 * 28 * 4, 28 * 28 * 256).unwrap();
     assert_eq!(g_small.height % 28, 0);

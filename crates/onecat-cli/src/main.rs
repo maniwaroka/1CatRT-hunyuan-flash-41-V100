@@ -82,6 +82,8 @@ async fn main() -> Result<()> {
             embed_from,
             mmproj,
             qpn2,
+            dense,
+            include_dfly,
             no_dedup_replicated,
             refresh_tokenizer,
         } => run_pack(PackCliArgs {
@@ -96,6 +98,8 @@ async fn main() -> Result<()> {
             embed_from,
             mmproj,
             qpn2,
+            dense_mode: dense.into(),
+            include_dfly,
             dedup_replicated: !no_dedup_replicated,
             refresh_tokenizer,
         }),

@@ -66,7 +66,7 @@ pub(super) fn rank_state_slab_enabled(
     state_host_bytes_per_slot: usize,
 ) -> bool {
     plan.enable_prefix_cache
-        && model_cfg.has_recurrent_prefix_state()
+        && model_cfg.has_prefix_state_at(plan.max_context)
         && num_prefix_state_slots > 0
         && plan.prefix_state.l2_state_enabled()
         && state_host_bytes_per_slot > 0

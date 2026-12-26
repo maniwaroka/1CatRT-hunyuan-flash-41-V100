@@ -1,0 +1,4663 @@
+{
+ "magic": "HQ8PACK1",
+ "codec": "HQ8-32M",
+ "pack": "dense.hq8",
+ "header_bytes": 57856,
+ "bytes": 6963188224,
+ "count": 517,
+ "entries": [
+  {
+   "name": "lm_head.weight",
+   "rows": 120832,
+   "cols": 3072,
+   "codes_off": 57856,
+   "scales_off": 371253760,
+   "codes_bytes": 371195904,
+   "scales_bytes": 23199744
+  },
+  {
+   "name": "model.layers.0.mlp.down_proj.weight",
+   "rows": 3072,
+   "cols": 13824,
+   "codes_off": 394453504,
+   "scales_off": 436920832,
+   "codes_bytes": 42467328,
+   "scales_bytes": 2654208
+  },
+  {
+   "name": "model.layers.0.mlp.gate_proj.weight",
+   "rows": 13824,
+   "cols": 3072,
+   "codes_off": 439575040,
+   "scales_off": 482042368,
+   "codes_bytes": 42467328,
+   "scales_bytes": 2654208
+  },
+  {
+   "name": "model.layers.0.mlp.up_proj.weight",
+   "rows": 13824,
+   "cols": 3072,
+   "codes_off": 484696576,
+   "scales_off": 527163904,
+   "codes_bytes": 42467328,
+   "scales_bytes": 2654208
+  },
+  {
+   "name": "model.layers.0.self_attn.compressed_indexer.head_weight_projection.weight",
+   "rows": 16,
+   "cols": 3072,
+   "codes_off": 529818112,
+   "scales_off": 529867264,
+   "codes_bytes": 49152,
+   "scales_bytes": 3072
+  },
+  {
+   "name": "model.layers.0.self_attn.compressed_indexer.query_projection.weight",
+   "rows": 2048,
+   "cols": 1024,
+   "codes_off": 529870336,
+   "scales_off": 531967488,
+   "codes_bytes": 2097152,
+   "scales_bytes": 131072
+  },
+  {
+   "name": "model.layers.0.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "codes_off": 532098560,
+   "scales_off": 532491776,
+   "codes_bytes": 393216,
+   "scales_bytes": 24576
+  },
+  {
+   "name": "model.layers.0.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 532516352,
+   "scales_off": 534285824,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.0.self_attn.kv_b_proj.weight",
+   "rows": 14336,
+   "cols": 512,
+   "codes_off": 534396416,
+   "scales_off": 541736448,
+   "codes_bytes": 7340032,
+   "scales_bytes": 458752
+  },
+  {
+   "name": "model.layers.0.self_attn.linear_gate.weight",
+   "rows": 8192,
+   "cols": 3072,
+   "codes_off": 542195200,
+   "scales_off": 567361024,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.0.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 8192,
+   "codes_off": 568933888,
+   "scales_off": 594099712,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.0.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 595672576,
+   "scales_off": 598818304,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.0.self_attn.q_b_proj.weight",
+   "rows": 8192,
+   "cols": 1024,
+   "codes_off": 599014912,
+   "scales_off": 607403520,
+   "codes_bytes": 8388608,
+   "scales_bytes": 524288
+  },
+  {
+   "name": "model.layers.1.engram_layer.key_projs.0.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 607927808,
+   "scales_off": 612646400,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.1.engram_layer.key_projs.1.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 612941312,
+   "scales_off": 617659904,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.1.engram_layer.key_projs.2.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 617954816,
+   "scales_off": 622673408,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.1.engram_layer.key_projs.3.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 622968320,
+   "scales_off": 627686912,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.1.engram_layer.value_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 627981824,
+   "scales_off": 632700416,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.1.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 632995328,
+   "scales_off": 637713920,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.1.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 638008832,
+   "scales_off": 642727424,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.1.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 643022336,
+   "scales_off": 647740928,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.1.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 648035840,
+   "scales_off": 652754432,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.1.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 653049344,
+   "scales_off": 657767936,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.1.self_attn.compressed_indexer.head_weight_projection.weight",
+   "rows": 16,
+   "cols": 3072,
+   "codes_off": 658062848,
+   "scales_off": 658112000,
+   "codes_bytes": 49152,
+   "scales_bytes": 3072
+  },
+  {
+   "name": "model.layers.1.self_attn.compressed_indexer.query_projection.weight",
+   "rows": 2048,
+   "cols": 1024,
+   "codes_off": 658115072,
+   "scales_off": 660212224,
+   "codes_bytes": 2097152,
+   "scales_bytes": 131072
+  },
+  {
+   "name": "model.layers.1.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "codes_off": 660343296,
+   "scales_off": 660736512,
+   "codes_bytes": 393216,
+   "scales_bytes": 24576
+  },
+  {
+   "name": "model.layers.1.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 660761088,
+   "scales_off": 662530560,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.1.self_attn.kv_b_proj.weight",
+   "rows": 14336,
+   "cols": 512,
+   "codes_off": 662641152,
+   "scales_off": 669981184,
+   "codes_bytes": 7340032,
+   "scales_bytes": 458752
+  },
+  {
+   "name": "model.layers.1.self_attn.linear_gate.weight",
+   "rows": 8192,
+   "cols": 3072,
+   "codes_off": 670439936,
+   "scales_off": 695605760,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.1.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 8192,
+   "codes_off": 697178624,
+   "scales_off": 722344448,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.1.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 723917312,
+   "scales_off": 727063040,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.1.self_attn.q_b_proj.weight",
+   "rows": 8192,
+   "cols": 1024,
+   "codes_off": 727259648,
+   "scales_off": 735648256,
+   "codes_bytes": 8388608,
+   "scales_bytes": 524288
+  },
+  {
+   "name": "model.layers.10.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 736172544,
+   "scales_off": 740891136,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.10.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 741186048,
+   "scales_off": 745904640,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.10.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 746199552,
+   "scales_off": 750918144,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.10.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 751213056,
+   "scales_off": 755931648,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.10.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 756226560,
+   "scales_off": 760945152,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.10.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 761240064,
+   "scales_off": 763009536,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.10.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 763120128,
+   "scales_off": 777800192,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.10.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 778717696,
+   "scales_off": 829049344,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.10.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 832195072,
+   "scales_off": 882526720,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.10.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 885672448,
+   "scales_off": 888818176,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.10.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 889014784,
+   "scales_off": 905792000,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.11.engram_layer.key_projs.0.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 906840576,
+   "scales_off": 911559168,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.11.engram_layer.key_projs.1.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 911854080,
+   "scales_off": 916572672,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.11.engram_layer.key_projs.2.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 916867584,
+   "scales_off": 921586176,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.11.engram_layer.key_projs.3.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 921881088,
+   "scales_off": 926599680,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.11.engram_layer.value_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 926894592,
+   "scales_off": 931613184,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.11.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 931908096,
+   "scales_off": 936626688,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.11.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 936921600,
+   "scales_off": 941640192,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.11.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 941935104,
+   "scales_off": 946653696,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.11.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 946948608,
+   "scales_off": 951667200,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.11.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 951962112,
+   "scales_off": 956680704,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.11.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 956975616,
+   "scales_off": 958745088,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.11.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 958855680,
+   "scales_off": 973535744,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.11.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 974453248,
+   "scales_off": 1024784896,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.11.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 1027930624,
+   "scales_off": 1078262272,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.11.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 1081408000,
+   "scales_off": 1084553728,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.11.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 1084750336,
+   "scales_off": 1101527552,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.12.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1102576128,
+   "scales_off": 1107294720,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.12.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 1107589632,
+   "scales_off": 1112308224,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.12.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 1112603136,
+   "scales_off": 1117321728,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.12.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1117616640,
+   "scales_off": 1122335232,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.12.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1122630144,
+   "scales_off": 1127348736,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.12.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 1127643648,
+   "scales_off": 1129413120,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.12.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 1129523712,
+   "scales_off": 1144203776,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.12.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 1145121280,
+   "scales_off": 1195452928,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.12.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 1198598656,
+   "scales_off": 1248930304,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.12.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 1252076032,
+   "scales_off": 1255221760,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.12.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 1255418368,
+   "scales_off": 1272195584,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.13.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1273244160,
+   "scales_off": 1277962752,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.13.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 1278257664,
+   "scales_off": 1282976256,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.13.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 1283271168,
+   "scales_off": 1287989760,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.13.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1288284672,
+   "scales_off": 1293003264,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.13.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1293298176,
+   "scales_off": 1298016768,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.13.self_attn.compressed_indexer.head_weight_projection.weight",
+   "rows": 16,
+   "cols": 3072,
+   "codes_off": 1298311680,
+   "scales_off": 1298360832,
+   "codes_bytes": 49152,
+   "scales_bytes": 3072
+  },
+  {
+   "name": "model.layers.13.self_attn.compressed_indexer.query_projection.weight",
+   "rows": 2048,
+   "cols": 1024,
+   "codes_off": 1298363904,
+   "scales_off": 1300461056,
+   "codes_bytes": 2097152,
+   "scales_bytes": 131072
+  },
+  {
+   "name": "model.layers.13.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "codes_off": 1300592128,
+   "scales_off": 1300985344,
+   "codes_bytes": 393216,
+   "scales_bytes": 24576
+  },
+  {
+   "name": "model.layers.13.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 1301009920,
+   "scales_off": 1302779392,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.13.self_attn.kv_b_proj.weight",
+   "rows": 14336,
+   "cols": 512,
+   "codes_off": 1302889984,
+   "scales_off": 1310230016,
+   "codes_bytes": 7340032,
+   "scales_bytes": 458752
+  },
+  {
+   "name": "model.layers.13.self_attn.linear_gate.weight",
+   "rows": 8192,
+   "cols": 3072,
+   "codes_off": 1310688768,
+   "scales_off": 1335854592,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.13.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 8192,
+   "codes_off": 1337427456,
+   "scales_off": 1362593280,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.13.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 1364166144,
+   "scales_off": 1367311872,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.13.self_attn.q_b_proj.weight",
+   "rows": 8192,
+   "cols": 1024,
+   "codes_off": 1367508480,
+   "scales_off": 1375897088,
+   "codes_bytes": 8388608,
+   "scales_bytes": 524288
+  },
+  {
+   "name": "model.layers.14.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1376421376,
+   "scales_off": 1381139968,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.14.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 1381434880,
+   "scales_off": 1386153472,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.14.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 1386448384,
+   "scales_off": 1391166976,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.14.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1391461888,
+   "scales_off": 1396180480,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.14.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1396475392,
+   "scales_off": 1401193984,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.14.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 1401488896,
+   "scales_off": 1403258368,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.14.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 1403368960,
+   "scales_off": 1418049024,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.14.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 1418966528,
+   "scales_off": 1469298176,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.14.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 1472443904,
+   "scales_off": 1522775552,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.14.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 1525921280,
+   "scales_off": 1529067008,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.14.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 1529263616,
+   "scales_off": 1546040832,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.15.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1547089408,
+   "scales_off": 1551808000,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.15.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 1552102912,
+   "scales_off": 1556821504,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.15.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 1557116416,
+   "scales_off": 1561835008,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.15.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1562129920,
+   "scales_off": 1566848512,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.15.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1567143424,
+   "scales_off": 1571862016,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.15.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 1572156928,
+   "scales_off": 1573926400,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.15.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 1574036992,
+   "scales_off": 1588717056,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.15.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 1589634560,
+   "scales_off": 1639966208,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.15.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 1643111936,
+   "scales_off": 1693443584,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.15.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 1696589312,
+   "scales_off": 1699735040,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.15.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 1699931648,
+   "scales_off": 1716708864,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.16.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1717757440,
+   "scales_off": 1722476032,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.16.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 1722770944,
+   "scales_off": 1727489536,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.16.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 1727784448,
+   "scales_off": 1732503040,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.16.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1732797952,
+   "scales_off": 1737516544,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.16.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1737811456,
+   "scales_off": 1742530048,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.16.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 1742824960,
+   "scales_off": 1744594432,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.16.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 1744705024,
+   "scales_off": 1759385088,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.16.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 1760302592,
+   "scales_off": 1810634240,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.16.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 1813779968,
+   "scales_off": 1864111616,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.16.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 1867257344,
+   "scales_off": 1870403072,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.16.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 1870599680,
+   "scales_off": 1887376896,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.17.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1888425472,
+   "scales_off": 1893144064,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.17.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 1893438976,
+   "scales_off": 1898157568,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.17.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 1898452480,
+   "scales_off": 1903171072,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.17.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1903465984,
+   "scales_off": 1908184576,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.17.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1908479488,
+   "scales_off": 1913198080,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.17.self_attn.compressed_indexer.head_weight_projection.weight",
+   "rows": 16,
+   "cols": 3072,
+   "codes_off": 1913492992,
+   "scales_off": 1913542144,
+   "codes_bytes": 49152,
+   "scales_bytes": 3072
+  },
+  {
+   "name": "model.layers.17.self_attn.compressed_indexer.query_projection.weight",
+   "rows": 2048,
+   "cols": 1024,
+   "codes_off": 1913545216,
+   "scales_off": 1915642368,
+   "codes_bytes": 2097152,
+   "scales_bytes": 131072
+  },
+  {
+   "name": "model.layers.17.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "codes_off": 1915773440,
+   "scales_off": 1916166656,
+   "codes_bytes": 393216,
+   "scales_bytes": 24576
+  },
+  {
+   "name": "model.layers.17.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 1916191232,
+   "scales_off": 1917960704,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.17.self_attn.kv_b_proj.weight",
+   "rows": 14336,
+   "cols": 512,
+   "codes_off": 1918071296,
+   "scales_off": 1925411328,
+   "codes_bytes": 7340032,
+   "scales_bytes": 458752
+  },
+  {
+   "name": "model.layers.17.self_attn.linear_gate.weight",
+   "rows": 8192,
+   "cols": 3072,
+   "codes_off": 1925870080,
+   "scales_off": 1951035904,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.17.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 8192,
+   "codes_off": 1952608768,
+   "scales_off": 1977774592,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.17.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 1979347456,
+   "scales_off": 1982493184,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.17.self_attn.q_b_proj.weight",
+   "rows": 8192,
+   "cols": 1024,
+   "codes_off": 1982689792,
+   "scales_off": 1991078400,
+   "codes_bytes": 8388608,
+   "scales_bytes": 524288
+  },
+  {
+   "name": "model.layers.18.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 1991602688,
+   "scales_off": 1996321280,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.18.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 1996616192,
+   "scales_off": 2001334784,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.18.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2001629696,
+   "scales_off": 2006348288,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.18.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2006643200,
+   "scales_off": 2011361792,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.18.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2011656704,
+   "scales_off": 2016375296,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.18.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 2016670208,
+   "scales_off": 2018439680,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.18.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 2018550272,
+   "scales_off": 2033230336,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.18.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 2034147840,
+   "scales_off": 2084479488,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.18.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 2087625216,
+   "scales_off": 2137956864,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.18.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 2141102592,
+   "scales_off": 2144248320,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.18.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 2144444928,
+   "scales_off": 2161222144,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.19.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2162270720,
+   "scales_off": 2166989312,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.19.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2167284224,
+   "scales_off": 2172002816,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.19.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2172297728,
+   "scales_off": 2177016320,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.19.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2177311232,
+   "scales_off": 2182029824,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.19.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2182324736,
+   "scales_off": 2187043328,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.19.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 2187338240,
+   "scales_off": 2189107712,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.19.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 2189218304,
+   "scales_off": 2203898368,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.19.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 2204815872,
+   "scales_off": 2255147520,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.19.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 2258293248,
+   "scales_off": 2308624896,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.19.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 2311770624,
+   "scales_off": 2314916352,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.19.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 2315112960,
+   "scales_off": 2331890176,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.2.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2332938752,
+   "scales_off": 2337657344,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.2.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2337952256,
+   "scales_off": 2342670848,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.2.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2342965760,
+   "scales_off": 2347684352,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.2.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2347979264,
+   "scales_off": 2352697856,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.2.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2352992768,
+   "scales_off": 2357711360,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.2.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 2358006272,
+   "scales_off": 2359775744,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.2.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 2359886336,
+   "scales_off": 2374566400,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.2.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 2375483904,
+   "scales_off": 2425815552,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.2.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 2428961280,
+   "scales_off": 2479292928,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.2.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 2482438656,
+   "scales_off": 2485584384,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.2.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 2485780992,
+   "scales_off": 2502558208,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.20.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2503606784,
+   "scales_off": 2508325376,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.20.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2508620288,
+   "scales_off": 2513338880,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.20.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2513633792,
+   "scales_off": 2518352384,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.20.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2518647296,
+   "scales_off": 2523365888,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.20.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2523660800,
+   "scales_off": 2528379392,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.20.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 2528674304,
+   "scales_off": 2530443776,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.20.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 2530554368,
+   "scales_off": 2545234432,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.20.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 2546151936,
+   "scales_off": 2596483584,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.20.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 2599629312,
+   "scales_off": 2649960960,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.20.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 2653106688,
+   "scales_off": 2656252416,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.20.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 2656449024,
+   "scales_off": 2673226240,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.21.engram_layer.key_projs.0.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2674274816,
+   "scales_off": 2678993408,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.21.engram_layer.key_projs.1.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2679288320,
+   "scales_off": 2684006912,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.21.engram_layer.key_projs.2.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2684301824,
+   "scales_off": 2689020416,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.21.engram_layer.key_projs.3.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2689315328,
+   "scales_off": 2694033920,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.21.engram_layer.value_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2694328832,
+   "scales_off": 2699047424,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.21.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2699342336,
+   "scales_off": 2704060928,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.21.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2704355840,
+   "scales_off": 2709074432,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.21.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2709369344,
+   "scales_off": 2714087936,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.21.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2714382848,
+   "scales_off": 2719101440,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.21.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2719396352,
+   "scales_off": 2724114944,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.21.self_attn.compressed_indexer.head_weight_projection.weight",
+   "rows": 16,
+   "cols": 3072,
+   "codes_off": 2724409856,
+   "scales_off": 2724459008,
+   "codes_bytes": 49152,
+   "scales_bytes": 3072
+  },
+  {
+   "name": "model.layers.21.self_attn.compressed_indexer.query_projection.weight",
+   "rows": 2048,
+   "cols": 1024,
+   "codes_off": 2724462080,
+   "scales_off": 2726559232,
+   "codes_bytes": 2097152,
+   "scales_bytes": 131072
+  },
+  {
+   "name": "model.layers.21.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "codes_off": 2726690304,
+   "scales_off": 2727083520,
+   "codes_bytes": 393216,
+   "scales_bytes": 24576
+  },
+  {
+   "name": "model.layers.21.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 2727108096,
+   "scales_off": 2728877568,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.21.self_attn.kv_b_proj.weight",
+   "rows": 14336,
+   "cols": 512,
+   "codes_off": 2728988160,
+   "scales_off": 2736328192,
+   "codes_bytes": 7340032,
+   "scales_bytes": 458752
+  },
+  {
+   "name": "model.layers.21.self_attn.linear_gate.weight",
+   "rows": 8192,
+   "cols": 3072,
+   "codes_off": 2736786944,
+   "scales_off": 2761952768,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.21.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 8192,
+   "codes_off": 2763525632,
+   "scales_off": 2788691456,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.21.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 2790264320,
+   "scales_off": 2793410048,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.21.self_attn.q_b_proj.weight",
+   "rows": 8192,
+   "cols": 1024,
+   "codes_off": 2793606656,
+   "scales_off": 2801995264,
+   "codes_bytes": 8388608,
+   "scales_bytes": 524288
+  },
+  {
+   "name": "model.layers.22.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2802519552,
+   "scales_off": 2807238144,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.22.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2807533056,
+   "scales_off": 2812251648,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.22.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2812546560,
+   "scales_off": 2817265152,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.22.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2817560064,
+   "scales_off": 2822278656,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.22.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2822573568,
+   "scales_off": 2827292160,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.22.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 2827587072,
+   "scales_off": 2829356544,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.22.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 2829467136,
+   "scales_off": 2844147200,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.22.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 2845064704,
+   "scales_off": 2895396352,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.22.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 2898542080,
+   "scales_off": 2948873728,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.22.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 2952019456,
+   "scales_off": 2955165184,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.22.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 2955361792,
+   "scales_off": 2972139008,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.23.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2973187584,
+   "scales_off": 2977906176,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.23.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2978201088,
+   "scales_off": 2982919680,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.23.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 2983214592,
+   "scales_off": 2987933184,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.23.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2988228096,
+   "scales_off": 2992946688,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.23.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 2993241600,
+   "scales_off": 2997960192,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.23.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 2998255104,
+   "scales_off": 3000024576,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.23.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 3000135168,
+   "scales_off": 3014815232,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.23.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 3015732736,
+   "scales_off": 3066064384,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.23.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 3069210112,
+   "scales_off": 3119541760,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.23.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 3122687488,
+   "scales_off": 3125833216,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.23.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 3126029824,
+   "scales_off": 3142807040,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.24.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3143855616,
+   "scales_off": 3148574208,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.24.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 3148869120,
+   "scales_off": 3153587712,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.24.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 3153882624,
+   "scales_off": 3158601216,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.24.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3158896128,
+   "scales_off": 3163614720,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.24.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3163909632,
+   "scales_off": 3168628224,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.24.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 3168923136,
+   "scales_off": 3170692608,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.24.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 3170803200,
+   "scales_off": 3185483264,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.24.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 3186400768,
+   "scales_off": 3236732416,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.24.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 3239878144,
+   "scales_off": 3290209792,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.24.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 3293355520,
+   "scales_off": 3296501248,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.24.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 3296697856,
+   "scales_off": 3313475072,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.25.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3314523648,
+   "scales_off": 3319242240,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.25.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 3319537152,
+   "scales_off": 3324255744,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.25.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 3324550656,
+   "scales_off": 3329269248,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.25.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3329564160,
+   "scales_off": 3334282752,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.25.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3334577664,
+   "scales_off": 3339296256,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.25.self_attn.compressed_indexer.head_weight_projection.weight",
+   "rows": 16,
+   "cols": 3072,
+   "codes_off": 3339591168,
+   "scales_off": 3339640320,
+   "codes_bytes": 49152,
+   "scales_bytes": 3072
+  },
+  {
+   "name": "model.layers.25.self_attn.compressed_indexer.query_projection.weight",
+   "rows": 2048,
+   "cols": 1024,
+   "codes_off": 3339643392,
+   "scales_off": 3341740544,
+   "codes_bytes": 2097152,
+   "scales_bytes": 131072
+  },
+  {
+   "name": "model.layers.25.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "codes_off": 3341871616,
+   "scales_off": 3342264832,
+   "codes_bytes": 393216,
+   "scales_bytes": 24576
+  },
+  {
+   "name": "model.layers.25.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 3342289408,
+   "scales_off": 3344058880,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.25.self_attn.kv_b_proj.weight",
+   "rows": 14336,
+   "cols": 512,
+   "codes_off": 3344169472,
+   "scales_off": 3351509504,
+   "codes_bytes": 7340032,
+   "scales_bytes": 458752
+  },
+  {
+   "name": "model.layers.25.self_attn.linear_gate.weight",
+   "rows": 8192,
+   "cols": 3072,
+   "codes_off": 3351968256,
+   "scales_off": 3377134080,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.25.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 8192,
+   "codes_off": 3378706944,
+   "scales_off": 3403872768,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.25.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 3405445632,
+   "scales_off": 3408591360,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.25.self_attn.q_b_proj.weight",
+   "rows": 8192,
+   "cols": 1024,
+   "codes_off": 3408787968,
+   "scales_off": 3417176576,
+   "codes_bytes": 8388608,
+   "scales_bytes": 524288
+  },
+  {
+   "name": "model.layers.26.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3417700864,
+   "scales_off": 3422419456,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.26.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 3422714368,
+   "scales_off": 3427432960,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.26.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 3427727872,
+   "scales_off": 3432446464,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.26.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3432741376,
+   "scales_off": 3437459968,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.26.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3437754880,
+   "scales_off": 3442473472,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.26.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 3442768384,
+   "scales_off": 3444537856,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.26.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 3444648448,
+   "scales_off": 3459328512,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.26.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 3460246016,
+   "scales_off": 3510577664,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.26.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 3513723392,
+   "scales_off": 3564055040,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.26.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 3567200768,
+   "scales_off": 3570346496,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.26.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 3570543104,
+   "scales_off": 3587320320,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.27.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3588368896,
+   "scales_off": 3593087488,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.27.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 3593382400,
+   "scales_off": 3598100992,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.27.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 3598395904,
+   "scales_off": 3603114496,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.27.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3603409408,
+   "scales_off": 3608128000,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.27.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3608422912,
+   "scales_off": 3613141504,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.27.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 3613436416,
+   "scales_off": 3615205888,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.27.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 3615316480,
+   "scales_off": 3629996544,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.27.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 3630914048,
+   "scales_off": 3681245696,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.27.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 3684391424,
+   "scales_off": 3734723072,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.27.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 3737868800,
+   "scales_off": 3741014528,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.27.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 3741211136,
+   "scales_off": 3757988352,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.28.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3759036928,
+   "scales_off": 3763755520,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.28.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 3764050432,
+   "scales_off": 3768769024,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.28.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 3769063936,
+   "scales_off": 3773782528,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.28.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3774077440,
+   "scales_off": 3778796032,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.28.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3779090944,
+   "scales_off": 3783809536,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.28.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 3784104448,
+   "scales_off": 3785873920,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.28.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 3785984512,
+   "scales_off": 3800664576,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.28.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 3801582080,
+   "scales_off": 3851913728,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.28.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 3855059456,
+   "scales_off": 3905391104,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.28.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 3908536832,
+   "scales_off": 3911682560,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.28.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 3911879168,
+   "scales_off": 3928656384,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.29.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3929704960,
+   "scales_off": 3934423552,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.29.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 3934718464,
+   "scales_off": 3939437056,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.29.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 3939731968,
+   "scales_off": 3944450560,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.29.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3944745472,
+   "scales_off": 3949464064,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.29.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 3949758976,
+   "scales_off": 3954477568,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.29.self_attn.compressed_indexer.head_weight_projection.weight",
+   "rows": 16,
+   "cols": 3072,
+   "codes_off": 3954772480,
+   "scales_off": 3954821632,
+   "codes_bytes": 49152,
+   "scales_bytes": 3072
+  },
+  {
+   "name": "model.layers.29.self_attn.compressed_indexer.query_projection.weight",
+   "rows": 2048,
+   "cols": 1024,
+   "codes_off": 3954824704,
+   "scales_off": 3956921856,
+   "codes_bytes": 2097152,
+   "scales_bytes": 131072
+  },
+  {
+   "name": "model.layers.29.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "codes_off": 3957052928,
+   "scales_off": 3957446144,
+   "codes_bytes": 393216,
+   "scales_bytes": 24576
+  },
+  {
+   "name": "model.layers.29.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 3957470720,
+   "scales_off": 3959240192,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.29.self_attn.kv_b_proj.weight",
+   "rows": 14336,
+   "cols": 512,
+   "codes_off": 3959350784,
+   "scales_off": 3966690816,
+   "codes_bytes": 7340032,
+   "scales_bytes": 458752
+  },
+  {
+   "name": "model.layers.29.self_attn.linear_gate.weight",
+   "rows": 8192,
+   "cols": 3072,
+   "codes_off": 3967149568,
+   "scales_off": 3992315392,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.29.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 8192,
+   "codes_off": 3993888256,
+   "scales_off": 4019054080,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.29.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 4020626944,
+   "scales_off": 4023772672,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.29.self_attn.q_b_proj.weight",
+   "rows": 8192,
+   "cols": 1024,
+   "codes_off": 4023969280,
+   "scales_off": 4032357888,
+   "codes_bytes": 8388608,
+   "scales_bytes": 524288
+  },
+  {
+   "name": "model.layers.3.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4032882176,
+   "scales_off": 4037600768,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.3.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4037895680,
+   "scales_off": 4042614272,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.3.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4042909184,
+   "scales_off": 4047627776,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.3.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4047922688,
+   "scales_off": 4052641280,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.3.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4052936192,
+   "scales_off": 4057654784,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.3.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 4057949696,
+   "scales_off": 4059719168,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.3.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 4059829760,
+   "scales_off": 4074509824,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.3.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 4075427328,
+   "scales_off": 4125758976,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.3.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 4128904704,
+   "scales_off": 4179236352,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.3.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 4182382080,
+   "scales_off": 4185527808,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.3.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 4185724416,
+   "scales_off": 4202501632,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.30.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4203550208,
+   "scales_off": 4208268800,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.30.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4208563712,
+   "scales_off": 4213282304,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.30.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4213577216,
+   "scales_off": 4218295808,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.30.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4218590720,
+   "scales_off": 4223309312,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.30.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4223604224,
+   "scales_off": 4228322816,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.30.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 4228617728,
+   "scales_off": 4230387200,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.30.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 4230497792,
+   "scales_off": 4245177856,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.30.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 4246095360,
+   "scales_off": 4296427008,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.30.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 4299572736,
+   "scales_off": 4349904384,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.30.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 4353050112,
+   "scales_off": 4356195840,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.30.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 4356392448,
+   "scales_off": 4373169664,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.31.engram_layer.key_projs.0.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4374218240,
+   "scales_off": 4378936832,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.31.engram_layer.key_projs.1.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4379231744,
+   "scales_off": 4383950336,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.31.engram_layer.key_projs.2.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4384245248,
+   "scales_off": 4388963840,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.31.engram_layer.key_projs.3.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4389258752,
+   "scales_off": 4393977344,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.31.engram_layer.value_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4394272256,
+   "scales_off": 4398990848,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.31.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4399285760,
+   "scales_off": 4404004352,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.31.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4404299264,
+   "scales_off": 4409017856,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.31.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4409312768,
+   "scales_off": 4414031360,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.31.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4414326272,
+   "scales_off": 4419044864,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.31.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4419339776,
+   "scales_off": 4424058368,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.31.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 4424353280,
+   "scales_off": 4426122752,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.31.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 4426233344,
+   "scales_off": 4440913408,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.31.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 4441830912,
+   "scales_off": 4492162560,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.31.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 4495308288,
+   "scales_off": 4545639936,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.31.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 4548785664,
+   "scales_off": 4551931392,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.31.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 4552128000,
+   "scales_off": 4568905216,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.32.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4569953792,
+   "scales_off": 4574672384,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.32.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4574967296,
+   "scales_off": 4579685888,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.32.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4579980800,
+   "scales_off": 4584699392,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.32.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4584994304,
+   "scales_off": 4589712896,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.32.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4590007808,
+   "scales_off": 4594726400,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.32.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 4595021312,
+   "scales_off": 4596790784,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.32.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 4596901376,
+   "scales_off": 4611581440,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.32.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 4612498944,
+   "scales_off": 4662830592,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.32.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 4665976320,
+   "scales_off": 4716307968,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.32.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 4719453696,
+   "scales_off": 4722599424,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.32.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 4722796032,
+   "scales_off": 4739573248,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.33.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4740621824,
+   "scales_off": 4745340416,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.33.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4745635328,
+   "scales_off": 4750353920,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.33.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4750648832,
+   "scales_off": 4755367424,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.33.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4755662336,
+   "scales_off": 4760380928,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.33.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4760675840,
+   "scales_off": 4765394432,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.33.self_attn.compressed_indexer.head_weight_projection.weight",
+   "rows": 16,
+   "cols": 3072,
+   "codes_off": 4765689344,
+   "scales_off": 4765738496,
+   "codes_bytes": 49152,
+   "scales_bytes": 3072
+  },
+  {
+   "name": "model.layers.33.self_attn.compressed_indexer.query_projection.weight",
+   "rows": 2048,
+   "cols": 1024,
+   "codes_off": 4765741568,
+   "scales_off": 4767838720,
+   "codes_bytes": 2097152,
+   "scales_bytes": 131072
+  },
+  {
+   "name": "model.layers.33.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "codes_off": 4767969792,
+   "scales_off": 4768363008,
+   "codes_bytes": 393216,
+   "scales_bytes": 24576
+  },
+  {
+   "name": "model.layers.33.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 4768387584,
+   "scales_off": 4770157056,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.33.self_attn.kv_b_proj.weight",
+   "rows": 14336,
+   "cols": 512,
+   "codes_off": 4770267648,
+   "scales_off": 4777607680,
+   "codes_bytes": 7340032,
+   "scales_bytes": 458752
+  },
+  {
+   "name": "model.layers.33.self_attn.linear_gate.weight",
+   "rows": 8192,
+   "cols": 3072,
+   "codes_off": 4778066432,
+   "scales_off": 4803232256,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.33.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 8192,
+   "codes_off": 4804805120,
+   "scales_off": 4829970944,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.33.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 4831543808,
+   "scales_off": 4834689536,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.33.self_attn.q_b_proj.weight",
+   "rows": 8192,
+   "cols": 1024,
+   "codes_off": 4834886144,
+   "scales_off": 4843274752,
+   "codes_bytes": 8388608,
+   "scales_bytes": 524288
+  },
+  {
+   "name": "model.layers.34.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4843799040,
+   "scales_off": 4848517632,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.34.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4848812544,
+   "scales_off": 4853531136,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.34.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 4853826048,
+   "scales_off": 4858544640,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.34.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4858839552,
+   "scales_off": 4863558144,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.34.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 4863853056,
+   "scales_off": 4868571648,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.34.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 4868866560,
+   "scales_off": 4870636032,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.34.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 4870746624,
+   "scales_off": 4885426688,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.34.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 4886344192,
+   "scales_off": 4936675840,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.34.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 4939821568,
+   "scales_off": 4990153216,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.34.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 4993298944,
+   "scales_off": 4996444672,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.34.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 4996641280,
+   "scales_off": 5013418496,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.35.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5014467072,
+   "scales_off": 5019185664,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.35.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5019480576,
+   "scales_off": 5024199168,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.35.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5024494080,
+   "scales_off": 5029212672,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.35.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5029507584,
+   "scales_off": 5034226176,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.35.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5034521088,
+   "scales_off": 5039239680,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.35.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 5039534592,
+   "scales_off": 5041304064,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.35.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 5041414656,
+   "scales_off": 5056094720,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.35.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 5057012224,
+   "scales_off": 5107343872,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.35.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 5110489600,
+   "scales_off": 5160821248,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.35.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 5163966976,
+   "scales_off": 5167112704,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.35.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 5167309312,
+   "scales_off": 5184086528,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.36.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5185135104,
+   "scales_off": 5189853696,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.36.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5190148608,
+   "scales_off": 5194867200,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.36.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5195162112,
+   "scales_off": 5199880704,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.36.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5200175616,
+   "scales_off": 5204894208,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.36.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5205189120,
+   "scales_off": 5209907712,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.36.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 5210202624,
+   "scales_off": 5211972096,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.36.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 5212082688,
+   "scales_off": 5226762752,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.36.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 5227680256,
+   "scales_off": 5278011904,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.36.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 5281157632,
+   "scales_off": 5331489280,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.36.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 5334635008,
+   "scales_off": 5337780736,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.36.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 5337977344,
+   "scales_off": 5354754560,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.37.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5355803136,
+   "scales_off": 5360521728,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.37.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5360816640,
+   "scales_off": 5365535232,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.37.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5365830144,
+   "scales_off": 5370548736,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.37.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5370843648,
+   "scales_off": 5375562240,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.37.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5375857152,
+   "scales_off": 5380575744,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.37.self_attn.compressed_indexer.head_weight_projection.weight",
+   "rows": 16,
+   "cols": 3072,
+   "codes_off": 5380870656,
+   "scales_off": 5380919808,
+   "codes_bytes": 49152,
+   "scales_bytes": 3072
+  },
+  {
+   "name": "model.layers.37.self_attn.compressed_indexer.query_projection.weight",
+   "rows": 2048,
+   "cols": 1024,
+   "codes_off": 5380922880,
+   "scales_off": 5383020032,
+   "codes_bytes": 2097152,
+   "scales_bytes": 131072
+  },
+  {
+   "name": "model.layers.37.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "codes_off": 5383151104,
+   "scales_off": 5383544320,
+   "codes_bytes": 393216,
+   "scales_bytes": 24576
+  },
+  {
+   "name": "model.layers.37.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 5383568896,
+   "scales_off": 5385338368,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.37.self_attn.kv_b_proj.weight",
+   "rows": 14336,
+   "cols": 512,
+   "codes_off": 5385448960,
+   "scales_off": 5392788992,
+   "codes_bytes": 7340032,
+   "scales_bytes": 458752
+  },
+  {
+   "name": "model.layers.37.self_attn.linear_gate.weight",
+   "rows": 8192,
+   "cols": 3072,
+   "codes_off": 5393247744,
+   "scales_off": 5418413568,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.37.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 8192,
+   "codes_off": 5419986432,
+   "scales_off": 5445152256,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.37.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 5446725120,
+   "scales_off": 5449870848,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.37.self_attn.q_b_proj.weight",
+   "rows": 8192,
+   "cols": 1024,
+   "codes_off": 5450067456,
+   "scales_off": 5458456064,
+   "codes_bytes": 8388608,
+   "scales_bytes": 524288
+  },
+  {
+   "name": "model.layers.38.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5458980352,
+   "scales_off": 5463698944,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.38.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5463993856,
+   "scales_off": 5468712448,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.38.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5469007360,
+   "scales_off": 5473725952,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.38.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5474020864,
+   "scales_off": 5478739456,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.38.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5479034368,
+   "scales_off": 5483752960,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.38.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 5484047872,
+   "scales_off": 5485817344,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.38.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 5485927936,
+   "scales_off": 5500608000,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.38.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 5501525504,
+   "scales_off": 5551857152,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.38.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 5555002880,
+   "scales_off": 5605334528,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.38.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 5608480256,
+   "scales_off": 5611625984,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.38.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 5611822592,
+   "scales_off": 5628599808,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.39.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5629648384,
+   "scales_off": 5634366976,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.39.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5634661888,
+   "scales_off": 5639380480,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.39.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5639675392,
+   "scales_off": 5644393984,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.39.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5644688896,
+   "scales_off": 5649407488,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.39.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5649702400,
+   "scales_off": 5654420992,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.39.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 5654715904,
+   "scales_off": 5656485376,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.39.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 5656595968,
+   "scales_off": 5671276032,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.39.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 5672193536,
+   "scales_off": 5722525184,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.39.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 5725670912,
+   "scales_off": 5776002560,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.39.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 5779148288,
+   "scales_off": 5782294016,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.39.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 5782490624,
+   "scales_off": 5799267840,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.4.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5800316416,
+   "scales_off": 5805035008,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.4.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5805329920,
+   "scales_off": 5810048512,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.4.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5810343424,
+   "scales_off": 5815062016,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.4.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5815356928,
+   "scales_off": 5820075520,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.4.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5820370432,
+   "scales_off": 5825089024,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.4.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 5825383936,
+   "scales_off": 5827153408,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.4.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 5827264000,
+   "scales_off": 5841944064,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.4.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 5842861568,
+   "scales_off": 5893193216,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.4.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 5896338944,
+   "scales_off": 5946670592,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.4.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 5949816320,
+   "scales_off": 5952962048,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.4.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 5953158656,
+   "scales_off": 5969935872,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.40.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5970984448,
+   "scales_off": 5975703040,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.40.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5975997952,
+   "scales_off": 5980716544,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.40.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 5981011456,
+   "scales_off": 5985730048,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.40.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5986024960,
+   "scales_off": 5990743552,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.40.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 5991038464,
+   "scales_off": 5995757056,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.40.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 5996051968,
+   "scales_off": 5997821440,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.40.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 5997932032,
+   "scales_off": 6012612096,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.40.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 6013529600,
+   "scales_off": 6063861248,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.40.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 6067006976,
+   "scales_off": 6117338624,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.40.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 6120484352,
+   "scales_off": 6123630080,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.40.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 6123826688,
+   "scales_off": 6140603904,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.41.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6141652480,
+   "scales_off": 6146371072,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.41.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 6146665984,
+   "scales_off": 6151384576,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.41.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 6151679488,
+   "scales_off": 6156398080,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.41.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6156692992,
+   "scales_off": 6161411584,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.41.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6161706496,
+   "scales_off": 6166425088,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.41.self_attn.compressed_indexer.head_weight_projection.weight",
+   "rows": 16,
+   "cols": 3072,
+   "codes_off": 6166720000,
+   "scales_off": 6166769152,
+   "codes_bytes": 49152,
+   "scales_bytes": 3072
+  },
+  {
+   "name": "model.layers.41.self_attn.compressed_indexer.query_projection.weight",
+   "rows": 2048,
+   "cols": 1024,
+   "codes_off": 6166772224,
+   "scales_off": 6168869376,
+   "codes_bytes": 2097152,
+   "scales_bytes": 131072
+  },
+  {
+   "name": "model.layers.41.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "codes_off": 6169000448,
+   "scales_off": 6169393664,
+   "codes_bytes": 393216,
+   "scales_bytes": 24576
+  },
+  {
+   "name": "model.layers.41.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 6169418240,
+   "scales_off": 6171187712,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.41.self_attn.kv_b_proj.weight",
+   "rows": 14336,
+   "cols": 512,
+   "codes_off": 6171298304,
+   "scales_off": 6178638336,
+   "codes_bytes": 7340032,
+   "scales_bytes": 458752
+  },
+  {
+   "name": "model.layers.41.self_attn.linear_gate.weight",
+   "rows": 8192,
+   "cols": 3072,
+   "codes_off": 6179097088,
+   "scales_off": 6204262912,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.41.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 8192,
+   "codes_off": 6205835776,
+   "scales_off": 6231001600,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.41.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 6232574464,
+   "scales_off": 6235720192,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.41.self_attn.q_b_proj.weight",
+   "rows": 8192,
+   "cols": 1024,
+   "codes_off": 6235916800,
+   "scales_off": 6244305408,
+   "codes_bytes": 8388608,
+   "scales_bytes": 524288
+  },
+  {
+   "name": "model.layers.5.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6244829696,
+   "scales_off": 6249548288,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.5.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 6249843200,
+   "scales_off": 6254561792,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.5.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 6254856704,
+   "scales_off": 6259575296,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.5.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6259870208,
+   "scales_off": 6264588800,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.5.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6264883712,
+   "scales_off": 6269602304,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.5.self_attn.compressed_indexer.head_weight_projection.weight",
+   "rows": 16,
+   "cols": 3072,
+   "codes_off": 6269897216,
+   "scales_off": 6269946368,
+   "codes_bytes": 49152,
+   "scales_bytes": 3072
+  },
+  {
+   "name": "model.layers.5.self_attn.compressed_indexer.query_projection.weight",
+   "rows": 2048,
+   "cols": 1024,
+   "codes_off": 6269949440,
+   "scales_off": 6272046592,
+   "codes_bytes": 2097152,
+   "scales_bytes": 131072
+  },
+  {
+   "name": "model.layers.5.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "codes_off": 6272177664,
+   "scales_off": 6272570880,
+   "codes_bytes": 393216,
+   "scales_bytes": 24576
+  },
+  {
+   "name": "model.layers.5.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 6272595456,
+   "scales_off": 6274364928,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.5.self_attn.kv_b_proj.weight",
+   "rows": 14336,
+   "cols": 512,
+   "codes_off": 6274475520,
+   "scales_off": 6281815552,
+   "codes_bytes": 7340032,
+   "scales_bytes": 458752
+  },
+  {
+   "name": "model.layers.5.self_attn.linear_gate.weight",
+   "rows": 8192,
+   "cols": 3072,
+   "codes_off": 6282274304,
+   "scales_off": 6307440128,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.5.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 8192,
+   "codes_off": 6309012992,
+   "scales_off": 6334178816,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.5.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 6335751680,
+   "scales_off": 6338897408,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.5.self_attn.q_b_proj.weight",
+   "rows": 8192,
+   "cols": 1024,
+   "codes_off": 6339094016,
+   "scales_off": 6347482624,
+   "codes_bytes": 8388608,
+   "scales_bytes": 524288
+  },
+  {
+   "name": "model.layers.6.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6348006912,
+   "scales_off": 6352725504,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.6.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 6353020416,
+   "scales_off": 6357739008,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.6.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 6358033920,
+   "scales_off": 6362752512,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.6.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6363047424,
+   "scales_off": 6367766016,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.6.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6368060928,
+   "scales_off": 6372779520,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.6.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 6373074432,
+   "scales_off": 6374843904,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.6.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 6374954496,
+   "scales_off": 6389634560,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.6.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 6390552064,
+   "scales_off": 6440883712,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.6.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 6444029440,
+   "scales_off": 6494361088,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.6.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 6497506816,
+   "scales_off": 6500652544,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.6.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 6500849152,
+   "scales_off": 6517626368,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.7.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6518674944,
+   "scales_off": 6523393536,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.7.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 6523688448,
+   "scales_off": 6528407040,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.7.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 6528701952,
+   "scales_off": 6533420544,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.7.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6533715456,
+   "scales_off": 6538434048,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.7.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6538728960,
+   "scales_off": 6543447552,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.7.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 6543742464,
+   "scales_off": 6545511936,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.7.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 6545622528,
+   "scales_off": 6560302592,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.7.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 6561220096,
+   "scales_off": 6611551744,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.7.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 6614697472,
+   "scales_off": 6665029120,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.7.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 6668174848,
+   "scales_off": 6671320576,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.7.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 6671517184,
+   "scales_off": 6688294400,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.8.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6689342976,
+   "scales_off": 6694061568,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.8.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 6694356480,
+   "scales_off": 6699075072,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.8.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 6699369984,
+   "scales_off": 6704088576,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.8.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6704383488,
+   "scales_off": 6709102080,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.8.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6709396992,
+   "scales_off": 6714115584,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.8.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 6714410496,
+   "scales_off": 6716179968,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.8.self_attn.kv_b_proj.weight",
+   "rows": 28672,
+   "cols": 512,
+   "codes_off": 6716290560,
+   "scales_off": 6730970624,
+   "codes_bytes": 14680064,
+   "scales_bytes": 917504
+  },
+  {
+   "name": "model.layers.8.self_attn.linear_gate.weight",
+   "rows": 16384,
+   "cols": 3072,
+   "codes_off": 6731888128,
+   "scales_off": 6782219776,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.8.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 16384,
+   "codes_off": 6785365504,
+   "scales_off": 6835697152,
+   "codes_bytes": 50331648,
+   "scales_bytes": 3145728
+  },
+  {
+   "name": "model.layers.8.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 6838842880,
+   "scales_off": 6841988608,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.8.self_attn.q_b_proj.weight",
+   "rows": 16384,
+   "cols": 1024,
+   "codes_off": 6842185216,
+   "scales_off": 6858962432,
+   "codes_bytes": 16777216,
+   "scales_bytes": 1048576
+  },
+  {
+   "name": "model.layers.9.mlp.routed_expert_down_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6860011008,
+   "scales_off": 6864729600,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.9.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 6865024512,
+   "scales_off": 6869743104,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.9.mlp.shared_experts.down_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "codes_off": 6870038016,
+   "scales_off": 6874756608,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.9.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6875051520,
+   "scales_off": 6879770112,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.9.mlp.shared_experts.up_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "codes_off": 6880065024,
+   "scales_off": 6884783616,
+   "codes_bytes": 4718592,
+   "scales_bytes": 294912
+  },
+  {
+   "name": "model.layers.9.self_attn.compressed_indexer.head_weight_projection.weight",
+   "rows": 16,
+   "cols": 3072,
+   "codes_off": 6885078528,
+   "scales_off": 6885127680,
+   "codes_bytes": 49152,
+   "scales_bytes": 3072
+  },
+  {
+   "name": "model.layers.9.self_attn.compressed_indexer.query_projection.weight",
+   "rows": 2048,
+   "cols": 1024,
+   "codes_off": 6885130752,
+   "scales_off": 6887227904,
+   "codes_bytes": 2097152,
+   "scales_bytes": 131072
+  },
+  {
+   "name": "model.layers.9.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "codes_off": 6887358976,
+   "scales_off": 6887752192,
+   "codes_bytes": 393216,
+   "scales_bytes": 24576
+  },
+  {
+   "name": "model.layers.9.self_attn.kv_a_proj_with_mqa.weight",
+   "rows": 576,
+   "cols": 3072,
+   "codes_off": 6887776768,
+   "scales_off": 6889546240,
+   "codes_bytes": 1769472,
+   "scales_bytes": 110592
+  },
+  {
+   "name": "model.layers.9.self_attn.kv_b_proj.weight",
+   "rows": 14336,
+   "cols": 512,
+   "codes_off": 6889656832,
+   "scales_off": 6896996864,
+   "codes_bytes": 7340032,
+   "scales_bytes": 458752
+  },
+  {
+   "name": "model.layers.9.self_attn.linear_gate.weight",
+   "rows": 8192,
+   "cols": 3072,
+   "codes_off": 6897455616,
+   "scales_off": 6922621440,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.9.self_attn.o_proj.weight",
+   "rows": 3072,
+   "cols": 8192,
+   "codes_off": 6924194304,
+   "scales_off": 6949360128,
+   "codes_bytes": 25165824,
+   "scales_bytes": 1572864
+  },
+  {
+   "name": "model.layers.9.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "codes_off": 6950932992,
+   "scales_off": 6954078720,
+   "codes_bytes": 3145728,
+   "scales_bytes": 196608
+  },
+  {
+   "name": "model.layers.9.self_attn.q_b_proj.weight",
+   "rows": 8192,
+   "cols": 1024,
+   "codes_off": 6954275328,
+   "scales_off": 6962663936,
+   "codes_bytes": 8388608,
+   "scales_bytes": 524288
+  }
+ ]
+}

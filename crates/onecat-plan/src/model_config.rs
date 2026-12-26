@@ -20,6 +20,7 @@ pub enum ModelFamily {
     Gemma4,
     Mistral5,
     MuseGlimmer,
+    Hy41Flash,
 }
 
 impl ModelFamily {
@@ -32,6 +33,7 @@ impl ModelFamily {
             Self::Gemma4 => "gemma4",
             Self::Mistral5 => "mistral5",
             Self::MuseGlimmer => "muse_glimmer",
+            Self::Hy41Flash => "hy41_flash",
         }
     }
 }
@@ -178,6 +180,10 @@ pub struct ModelConfig {
     #[serde(default)]
     pub dsa_norm_eps: f32,
 
+    /// Hy4.1-flash extension config; present iff `family == Hy41Flash`.
+    #[serde(default)]
+    pub hy41: Option<crate::hy41_config::Hy41Config>,
+
     // Token IDs
     pub bos_token_id: Option<i32>,
     pub eos_token_ids: Vec<i32>,
@@ -233,6 +239,7 @@ impl ModelConfig {
             cfg.eos_token_ids = match cfg.family {
                 ModelFamily::Mistral5 => vec![2],
                 ModelFamily::MuseGlimmer => vec![200_001, 200_008],
+                ModelFamily::Hy41Flash => vec![120_025],
                 // Safe Qwen3.5/3.8 defaults (<|im_end|>, <|endoftext|>)
                 _ => vec![248046, 248044, 151645, 151643],
             };
@@ -405,18 +412,14 @@ impl ModelConfig {
                 512
             },
         );
-        let shared_expert_intermediate_size =
-            get_usize(text, "shared_expert_intermediate_size", 512);
+        let shared_expert_intermediate_size = get_usize(text, "shared_expert_intermediate_size", 512);
         let norm_topk_prob = text
             .get("norm_topk_prob")
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
         let decoder_sparse_step = get_usize(text, "decoder_sparse_step", 1);
-        let dcp_enabled = text
-            .get("dcp_enabled")
-            .or_else(|| root.get("dcp_enabled"))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
+        let dcp_enabled = text.get("dcp_enabled").or_else(|| root.get("dcp_enabled"))
+            .and_then(Value::as_bool).unwrap_or(true);
 
         let mut mtp_num_hidden_layers = text
             .get("mtp_num_hidden_layers")
@@ -514,10 +517,12 @@ impl ModelConfig {
             dsa_num_heads: 0,
             dsa_head_dim: 0,
             dsa_norm_eps: 0.0,
+            hy41: crate::hy41_config::Hy41Config::maybe_parse(family, root, text)?,
             bos_token_id,
             eos_token_ids,
         };
         crate::mistral5_config::apply_mistral5_json_overrides(&mut cfg, root, text);
+        crate::hy41_config::Hy41Config::apply_model_config_overrides(&mut cfg);
         Ok(cfg)
     }
 
@@ -565,7 +570,9 @@ fn default_dcp_enabled() -> bool {
 fn detect_family(arch: &str, model_type: &str, num_experts: usize) -> ModelFamily {
     let a = arch.to_ascii_lowercase();
     let m = model_type.to_ascii_lowercase();
-    if a.contains("mistral5")
+    if crate::hy41_config::is_hy41_family(arch, model_type) {
+        ModelFamily::Hy41Flash
+    } else if a.contains("mistral5")
         || m.contains("mistral5")
         || a.contains("nemochonk")
         || m.contains("nemochonk")
@@ -731,6 +738,7 @@ fn parse_layer_types(
                 "qsa" | "qsa_attention" | "sparse_attention" | "dsa" | "dsa_attention" => {
                     LayerKind::QsaAttention
                 }
+                "deepseek_sparse_attention" | "mla_dsa" => LayerKind::MlaAttention,
                 "mla" | "mla_attention" => LayerKind::MlaAttention,
                 "moe_ffn" | "moe" => LayerKind::MoeFfn,
                 "dense_ffn" | "ffn" | "mlp" => LayerKind::DenseFfn,

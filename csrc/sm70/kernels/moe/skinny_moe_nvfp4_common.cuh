@@ -52,6 +52,15 @@ __device__ __forceinline__ float nvfp4_load_gscale(const float* gs, int e,
   return (gs != nullptr) ? __ldg(gs + e) : fallback;
 }
 
+// Up-matrix global scale: explicit array, else a nonzero host value, else the
+// gate-matrix scale (backward compatible with single-scale callers).
+__device__ __forceinline__ float nvfp4_load_up_gscale(const float* up_gs,
+                                                      int e, float up_host,
+                                                      float gate_gsc) {
+  if (up_gs != nullptr) return __ldg(up_gs + e);
+  return (up_host != 0.0f) ? up_host : gate_gsc;
+}
+
 __device__ __forceinline__ float nvfp4_load_expert_scale(const float* es,
                                                          int e) {
   return (es != nullptr) ? __ldg(es + e) : 1.0f;
@@ -102,8 +111,8 @@ __device__ __forceinline__ void nvfp4_w13_flush_half_rows(
     float (&cs)[8][256], const float cg[8], const float cu[8], bool write_lanes,
     int warp, int lane, int tid, int c0_swz, int c4_swz, int tile_col,
     int inter_size, const int* __restrict__ perm, int slot_base, int row_off,
-    int rows_cur, float ep_scale, float swiglu_limit, int32_t activation,
-    half* __restrict__ inter_slots) {
+    int rows_cur, float ep_scale_g, float ep_scale_u, float swiglu_limit,
+    int32_t activation, half* __restrict__ inter_slots) {
   if (write_lanes) {
     const int r0 = lane & 1, r2 = r0 + 2;
     auto st2 = [&](int off, float a, float b) {
@@ -128,7 +137,7 @@ __device__ __forceinline__ void nvfp4_w13_flush_half_rows(
       vg += cs[w][idx_g];
       vu += cs[w][128 + idx_g];
     }
-    float gf = vg * ep_scale, uf = vu * ep_scale;
+    float gf = vg * ep_scale_g, uf = vu * ep_scale_u;
     apply_swiglu_limit(gf, uf, swiglu_limit);
     inter_slots[static_cast<size_t>(out_slot) * inter_size + tile_col + lane] =
         __float2half_rn(moe_gated_act_f32(gf, uf, activation));
@@ -138,18 +147,19 @@ __device__ __forceinline__ void nvfp4_w13_flush_half_rows(
 __device__ __forceinline__ void nvfp4_w13_flush_8rows(
     float (&cs)[8][256], const float cg[8], const float cu[8], int warp,
     int lane, int tid, int c0_swz, int c4_swz, int tile_col, int inter_size,
-    const int* __restrict__ perm, int slot_base, int rows_cur, float ep_scale,
-    float swiglu_limit, int32_t activation, half* __restrict__ inter_slots) {
+    const int* __restrict__ perm, int slot_base, int rows_cur,
+    float ep_scale_g, float ep_scale_u, float swiglu_limit,
+    int32_t activation, half* __restrict__ inter_slots) {
   nvfp4_w13_flush_half_rows(cs, cg, cu, lane < 16, warp, lane, tid, c0_swz,
                             c4_swz, tile_col, inter_size, perm, slot_base, 0,
-                            rows_cur, ep_scale, swiglu_limit, activation,
-                            inter_slots);
+                            rows_cur, ep_scale_g, ep_scale_u, swiglu_limit,
+                            activation, inter_slots);
   if (rows_cur > 4) {
     __syncthreads();
     nvfp4_w13_flush_half_rows(cs, cg, cu, lane >= 16, warp, lane, tid, c0_swz,
                               c4_swz, tile_col, inter_size, perm, slot_base, 4,
-                              rows_cur, ep_scale, swiglu_limit, activation,
-                              inter_slots);
+                              rows_cur, ep_scale_g, ep_scale_u, swiglu_limit,
+                              activation, inter_slots);
   }
 }
 

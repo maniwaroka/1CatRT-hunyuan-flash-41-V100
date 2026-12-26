@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 // Copyright (c) 2025-2026 1CatAI and contributors
+// onecat-loc-exempt: cohesive Hy4.1-flash DFly2.1 drafter state machine, target verify and MTP sync
 // 1Cat-vLLM 2.3.0 — Unit tests for multimodal vision decode, SSRF/OOM hardening & hash salting.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -792,4 +793,66 @@ fn test_mistral5_pixtral_2d_grid_and_unlimited_images() {
     let prep20 = expand_media_prompt_with(&text20, imgs20, &meta, bounds, tok).unwrap();
     assert_eq!(prep20.vision_images.len(), 20);
     assert_eq!(prep20.prompt_tokens.len(), 40);
+}
+
+#[test]
+fn test_hy41_image_expands_newline_column_and_matches_3d_mrope() {
+    // 64x64 RGB -> smart_resize factor 32 keeps 64x64 -> 4x4 patches -> 2x2 merged cells
+    // -> rows=2, cols=2, so the prompt gets rows*(cols+1) = 6 image_pad tokens.
+    let meta = VisionModelMetadata {
+        arch: onecat_vision::VisionArch::HyV41,
+        patch_size: 16,
+        temporal_patch_size: 1,
+        merge_size: 2,
+        min_pixels: 4096,
+        max_pixels: 4_194_304,
+        max_image_tokens: 4096,
+        max_image_edge: 0,
+        vision_start_token_id: 120118,
+        vision_end_token_id: 120119,
+        image_token_id: 120120,
+        image_break_token_id: -1,
+    };
+    let img = RgbImage::solid(64, 64, [10, 20, 30]).unwrap();
+    let media = vec![DecodedMedia::Image {
+        image: img,
+        bounds: VisionPixelBounds::default(),
+    }];
+    let rendered = format!("A{VISION_PLACEHOLDER}B");
+    let prep = expand_media_prompt_with(
+        &rendered,
+        media,
+        &meta,
+        VisionPixelBounds::default(),
+        |seg| Ok(seg.bytes().map(i32::from).collect()),
+    )
+    .unwrap();
+    // A, image_start, 6 x image_pad, image_end, B
+    assert_eq!(
+        prep.prompt_tokens,
+        vec![65, 120118, 120120, 120120, 120120, 120120, 120120, 120120, 120119, 66]
+    );
+    let v = &prep.vision_images[0];
+    assert_eq!(v.num_vision_tokens, 6);
+    assert_eq!(v.token_offset, 2);
+    assert_eq!(v.grid_thw, Some([1, 2, 2]));
+    assert_eq!((v.image.width, v.image.height), (64, 64));
+    // 3D MRoPE: span covers grid [1, rows=2, cols+1=3] starting at cur=2 after A and
+    // image_start; next token continues at 2 + max(2, 3) = 5.
+    assert_eq!(
+        prep.mrope_positions,
+        vec![
+            [0, 0, 0],
+            [1, 1, 1],
+            [2, 2, 2],
+            [2, 2, 3],
+            [2, 2, 4],
+            [2, 3, 2],
+            [2, 3, 3],
+            [2, 3, 4],
+            [5, 5, 5],
+            [6, 6, 6],
+        ]
+    );
+    assert_eq!(prep.mrope_position_delta, 6 + 1 - 10);
 }

@@ -10,6 +10,7 @@ mod glm_tests;
 #[cfg(test)]
 mod glm_token_fixtures;
 mod hermes;
+mod hy41_tools;
 #[cfg(test)]
 mod hermes_tests;
 mod hermes_xml;
@@ -68,6 +69,7 @@ pub enum ParserFamily {
     Mistral5,
     MuseGlimmer,
     Glm,
+    Hy41,
     Generic,
 }
 
@@ -77,7 +79,9 @@ impl ParserFamily {
         if s.is_empty() {
             return None;
         }
-        if is_deepseek_v41_ident(&s) {
+        if s.contains("hy41") || s.contains("hy4.1") || s.contains("hy4_1") {
+            Some(Self::Hy41)
+        } else if is_deepseek_v41_ident(&s) {
             Some(Self::DeepSeekV41)
         } else if s.contains("deepseek") {
             Some(Self::DeepSeekV32)
@@ -123,6 +127,7 @@ impl ParserFamily {
             "mistral" | "mistral5" | "nemochonk" | "tekken" => Some(Self::Mistral5),
             "muse_glimmer" | "muse-glimmer" | "museglimmer" | "atem" => Some(Self::MuseGlimmer),
             "glm" | "glm4" | "glm45" | "glm47" | "glm5" => Some(Self::Glm),
+            "hy41" | "hy41_flash" | "hy4.1" | "hy4_1" => Some(Self::Hy41),
             "generic" | "default" => Some(Self::Generic),
             _ => None,
         }
@@ -140,6 +145,7 @@ impl ParserFamily {
             Self::Gemma4 => ReasoningStyle::Gemma4,
             Self::Mistral5 => ReasoningStyle::MistralThink,
             Self::MuseGlimmer => ReasoningStyle::MuseGlimmer,
+            Self::Hy41 => ReasoningStyle::Hy41Think,
         }
     }
 
@@ -153,6 +159,7 @@ impl ParserFamily {
             Self::Mistral5 => ToolParserKind::Mistral,
             Self::MuseGlimmer => ToolParserKind::MuseGlimmer,
             Self::Glm => ToolParserKind::Glm,
+            Self::Hy41 => ToolParserKind::Hy41,
         }
     }
 
@@ -167,6 +174,7 @@ impl ParserFamily {
             Self::Mistral5 => "mistral5",
             Self::MuseGlimmer => "muse_glimmer",
             Self::Glm => "glm",
+            Self::Hy41 => "hy41",
             Self::Generic => "generic",
         }
     }
@@ -252,6 +260,8 @@ impl OutputStreamParser {
             ReasoningStreamParser::new_disabled_strip_leading_close()
         } else if family.reasoning_style() == ReasoningStyle::MistralThink {
             ReasoningStreamParser::new_disabled_strip_mistral_close()
+        } else if family.reasoning_style() == ReasoningStyle::Hy41Think {
+            ReasoningStreamParser::new_disabled_strip_hy41_close()
         } else {
             ReasoningStreamParser::with_style(ReasoningStyle::Disabled, false)
         };
@@ -566,9 +576,16 @@ pub fn parse_complete_with_finish_stop_and_tools(
 ) -> ParsedOutput {
     let effective_implicit = implicit_thinking
         || (parse_reasoning
-            && matches!(family.reasoning_style(), ReasoningStyle::ThinkTag { .. })
-            && !text.contains("<think>")
-            && text.contains("</think>"));
+            && match family.reasoning_style() {
+                ReasoningStyle::ThinkTag { .. } => {
+                    !text.contains("<think>") && text.contains("</think>")
+                }
+                ReasoningStyle::Hy41Think => {
+                    !text.contains("<think:opensource>")
+                        && text.contains("</think:opensource>")
+                }
+                _ => false,
+            });
     let mut parser = OutputStreamParser::with_tool_schemas(
         family,
         effective_implicit,
@@ -653,6 +670,11 @@ mod tests {
             ParserFamily::detect("inkling2", "inkling-2"),
             ParserFamily::Inkling2
         );
+        assert_eq!(
+            ParserFamily::detect("hy41_flash", "hybrid"),
+            ParserFamily::Hy41
+        );
+        assert_eq!(ParserFamily::from_override("hy41"), Some(ParserFamily::Hy41));
         assert_eq!(
             ParserFamily::from_override("deepseek-v4.1"),
             Some(ParserFamily::DeepSeekV41)

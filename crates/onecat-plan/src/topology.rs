@@ -2,9 +2,87 @@
 // Copyright (c) 2025-2026 1CatAI and contributors
 // 1CatRT V2 — Lockstep Attention-DP x Global-EP & L3 NVMe Topology Configuration.
 
+use std::path::PathBuf;
+
 use anyhow::{Result, bail};
 use onecat_ops::DeviceInfo;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// Fixed-capacity Copy directory path for `--l3-nvme-dir` (max 255 UTF-8 bytes). Keeps
+/// `TopologyConfig` / `SchedulerPolicyConfig` `Copy` and `EngineConfig` within its 25-field cap.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct L3DirPath {
+    buf: [u8; 256],
+    len: u16,
+}
+
+impl Default for L3DirPath {
+    fn default() -> Self {
+        Self {
+            buf: [0u8; 256],
+            len: 0,
+        }
+    }
+}
+
+impl L3DirPath {
+    pub fn new(path: &str) -> Result<Self> {
+        let b = path.as_bytes();
+        if b.len() > 255 {
+            bail!(
+                "--l3-nvme-dir path too long ({} bytes; max 255): {}",
+                b.len(),
+                path
+            );
+        }
+        let mut buf = [0u8; 256];
+        buf[..b.len()].copy_from_slice(b);
+        Ok(Self {
+            buf,
+            len: b.len() as u16,
+        })
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    #[inline]
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.buf[..self.len as usize]).unwrap_or("")
+    }
+
+    #[inline]
+    pub fn as_path(&self) -> PathBuf {
+        PathBuf::from(self.as_str())
+    }
+}
+
+impl std::fmt::Debug for L3DirPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+
+impl std::fmt::Display for L3DirPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl Serialize for L3DirPath {
+    fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for L3DirPath {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        L3DirPath::new(&s).map_err(serde::de::Error::custom)
+    }
+}
 
 /// Strongly-typed Copy-friendly topology & storage tier policy nested inside
 /// [`crate::SchedulerPolicyConfig`] so [`crate::EngineConfig`] stays strictly within `<= 25` fields.
@@ -25,6 +103,10 @@ pub struct TopologyConfig {
     /// L3 NVMe KV cache capacity in GiB (`0.0` disables L3 tiering).
     #[serde(default)]
     pub l3_nvme_gb: f32,
+    /// Directory for the persistent SSD L3 prefix cache (required when `l3_nvme_gb > 0` on the
+    /// single-node engine; DP coordinator keeps the metadata-only tier when empty).
+    #[serde(default)]
+    pub l3_nvme_dir: L3DirPath,
     /// Enforce pure Prefill / Decode phase separation (disables mixed chunked-prefill steps).
     #[serde(default)]
     pub phase_separated_only: bool,
@@ -50,6 +132,7 @@ impl Default for TopologyConfig {
             dp_kv_migrate: true,
             dp_kv_migrate_min_tokens: default_migrate_min_tokens(),
             l3_nvme_gb: 0.0,
+            l3_nvme_dir: L3DirPath::default(),
             phase_separated_only: false,
         }
     }
@@ -129,6 +212,7 @@ mod tests {
             dp_kv_migrate: true,
             dp_kv_migrate_min_tokens: 4096,
             l3_nvme_gb: 256.0,
+            l3_nvme_dir: L3DirPath::new("/tmp/l3-cache").unwrap(),
             phase_separated_only: true,
         };
         assert!(dp2_ep8.is_lockstep_dp());
@@ -140,5 +224,20 @@ mod tests {
             ..Default::default()
         };
         assert!(bad_nvme.validate(4).is_err());
+
+        // Fixed-capacity path roundtrips through JSON and rejects >255-byte paths.
+        let dir = L3DirPath::new("/var/cache/hy41/l3").unwrap();
+        assert_eq!(dir.as_str(), "/var/cache/hy41/l3");
+        assert!(!dir.is_empty());
+        assert!(L3DirPath::new(&"x".repeat(256)).is_err());
+        let with_dir = TopologyConfig {
+            l3_nvme_gb: 64.0,
+            l3_nvme_dir: dir,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&with_dir).unwrap();
+        let back: TopologyConfig = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.l3_nvme_dir.as_str(), "/var/cache/hy41/l3");
+        assert_eq!(back.l3_nvme_gb, 64.0);
     }
 }

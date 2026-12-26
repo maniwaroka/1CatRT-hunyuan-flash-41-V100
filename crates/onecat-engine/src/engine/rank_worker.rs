@@ -568,6 +568,7 @@ fn execute_rank_step(
     }
     execute_hicache_prefetches_lockstep(ctx, st, &step.hicache_prefetch_ops, stream)?;
     execute_state_l2_promotes_lockstep(ctx, st, &step.state_l2_promote_ops, stream)?;
+    super::l3_prefix::execute_l3_loads(ctx, st, &step.l3_loads, stream)?;
     if !step.restore_gdn_copies.is_empty() {
         st.runner
             .restore_gdn_states(&step.restore_gdn_copies, stream)?;
@@ -648,6 +649,7 @@ fn execute_rank_step(
     if !step.save_gdn_copies.is_empty() && !save_after_mtp {
         st.runner.save_gdn_states(&step.save_gdn_copies, stream)?;
     }
+    super::l3_prefix::execute_l3_saves(ctx, st, &step.l3_saves, stream);
 
     if skip_logits {
         let dummy_tokens = vec![0i32; b as usize];

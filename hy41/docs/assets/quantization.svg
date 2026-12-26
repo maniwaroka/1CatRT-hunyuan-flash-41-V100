@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="580" viewBox="0 0 1040 580" role="img" aria-label="Dedicated Quantization &amp; Precision">
+<rect width="1040" height="580" rx="18" fill="#ffffff"/>
+<text x="36" y="48" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="26" font-weight="700" fill="#172033">Dedicated Quantization &amp; Precision</text>
+<text x="36" y="74" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="14" fill="#5c6a82">Hybrid pack footprint, precision capacity, and format trade-offs</text>
+<rect x="36" y="96" width="470" height="420" rx="14" fill="#f7f9fc"/>
+<text x="54" y="124" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="16" font-weight="650" fill="#172033">Hybrid pack vs BF16 source (GB)</text>
+<rect x="106" y="186" width="95" height="180" rx="7" fill="#cbd5e1"/>
+<text x="153" y="177" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="700" fill="#172033">440.5 GB</text>
+<text x="153" y="386" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="12" fill="#5c6a82">BF16 source</text>
+<rect x="266" y="331.9" width="95" height="34.1" fill="#d97706"/>
+<rect x="266" y="329.0" width="95" height="2.8" fill="#7c3aed"/>
+<rect x="266" y="302.0" width="95" height="27.0" fill="#0d9488"/>
+<rect x="266" y="300.6" width="95" height="1.4" fill="#94a3b8"/>
+<rect x="266" y="300.6" width="95" height="65.4" rx="7" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+<text x="313.5" y="291.5888399079299" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="700" fill="#172033">160.1 GB</text>
+<text x="313.5" y="386" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="12" fill="#5c6a82">Hybrid pack</text>
+<text x="54" y="500" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="12" font-weight="700" fill="#0d9488">−63.66% footprint · 36.34% of BF16 size</text>
+<rect x="54" y="156" width="12" height="12" rx="3" fill="#d97706"/>
+<text x="72" y="166" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="11.5" fill="#5c6a82">NVFP4 experts 83.6 GB</text>
+<rect x="274" y="156" width="12" height="12" rx="3" fill="#7c3aed"/>
+<text x="292" y="166" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="11.5" fill="#5c6a82">HQ8 dense 7.0 GB</text>
+<rect x="54" y="180" width="12" height="12" rx="3" fill="#0d9488"/>
+<text x="72" y="190" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="11.5" fill="#5c6a82">Engram int8 66.0 GB</text>
+<rect x="274" y="180" width="12" height="12" rx="3" fill="#94a3b8"/>
+<text x="292" y="190" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="11.5" fill="#5c6a82">BF16/F32 rest 3.5 GB</text>
+<rect x="536" y="96" width="468" height="420" rx="14" fill="#f2f7ff"/>
+<text x="554" y="124" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="16" font-weight="650" fill="#172033">Host-KV capacity at 24 GiB pinned RAM (FP16 hot pool)</text>
+<text x="554" y="166" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="12.5" fill="#172033">FP16 (default)</text>
+<text x="986" y="166" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="12.5" font-weight="700" fill="#94a3b8">532,608 tokens</text>
+<rect x="554" y="175" width="432" height="16" rx="8" fill="#e3e8f0"/>
+<rect x="554" y="175" width="216.0" height="16" rx="8" fill="#94a3b8"/>
+<text x="554" y="244" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="12.5" fill="#172033">FP8 E4M3</text>
+<text x="986" y="244" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="12.5" font-weight="700" fill="#2563eb">1,065,216 tokens</text>
+<rect x="554" y="253" width="432" height="16" rx="8" fill="#e3e8f0"/>
+<rect x="554" y="253" width="432.0" height="16" rx="8" fill="#2563eb"/>
+<text x="554" y="322" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="12.5" fill="#172033">HQ8-like A (int8+2 scales)</text>
+<text x="986" y="322" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="12.5" font-weight="700" fill="#0d9488">1,057,872 tokens</text>
+<rect x="554" y="331" width="432" height="16" rx="8" fill="#e3e8f0"/>
+<rect x="554" y="331" width="429.0" height="16" rx="8" fill="#0d9488"/>
+<text x="554" y="408" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="12" fill="#172033">• FP8 / HQ8 double context capacity vs FP16 at the same Host-RAM budget.</text>
+<text x="554" y="430" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="12" fill="#172033">• 100K L3 entry: 4.91 GB (FP16) → 2.50 GB (FP8) / 2.51 GB (HQ8).</text>
+<text x="554" y="452" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="12" fill="#172033">• 512K / 1M context supported; planner auto-caps chunk to 2048 / 1024.</text>
+<text x="554" y="474" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="12" fill="#172033">• HQ8 KV: 6/6 clean probes bit-identical to FP16; L16384 max Δlp 2.1e-4.</text>
+<text x="554" y="496" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="11" fill="#5c6a82">FP16 is the default; FP8/HQ8 are opt-in for larger context / faster L3 restore.</text>
+<text x="36" y="566" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif" font-size="11" fill="#5c6a82">Formats: NVFP4 experts, HQ8-32M dense, per-row int8 Engram, FP16/FP8/HQ8 Host-KV. See Quantization wiki for recipes.</text>
+</svg>

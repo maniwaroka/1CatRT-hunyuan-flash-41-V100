@@ -208,3 +208,112 @@ pub fn mgv_pixel_shuffle(
     })?;
     Ok(())
 }
+
+/// Hy4.1-flash: 2x2 merge into Conv2d `(c, dy, dx)` column order (`c*4 + dy*2 + dx`).
+#[inline]
+pub fn hy41_vision_merge_fp16(
+    normed: DevicePtr,
+    out: DeviceMutPtr,
+    grid_h: i32,
+    grid_w: i32,
+    hidden: i32,
+    stream: OnecatStream,
+) -> Result<()> {
+    check(unsafe {
+        ffi::onecat_hy41_vision_merge_fp16(
+            normed.as_ptr(),
+            out.as_mut_ptr(),
+            grid_h,
+            grid_w,
+            hidden,
+            stream,
+        )
+    })?;
+    Ok(())
+}
+
+/// Hy4.1-flash: map proj2 FP32 cells to FP16 rows with the learned `image_newline`
+/// appended as the trailing column of every merged row.
+#[inline]
+pub fn hy41_vision_rowmap_newline_fp16(
+    cells: DevicePtr,
+    newline: DevicePtr,
+    rows: DeviceMutPtr,
+    oh: i32,
+    ow: i32,
+    hidden: i32,
+    stream: OnecatStream,
+) -> Result<()> {
+    check(unsafe {
+        ffi::onecat_hy41_vision_rowmap_newline_fp16(
+            cells.as_typed_ptr::<f32>(),
+            newline.as_ptr(),
+            rows.as_mut_ptr(),
+            oh,
+            ow,
+            hidden,
+            stream,
+        )
+    })?;
+    Ok(())
+}
+
+/// Hy4.1-flash: interleaved 3D MRoPE tail-64 rope for `[T, heads, head_dim]` FP16.
+#[inline]
+pub fn hy41_rope_tail64_mrope_fp16(
+    x_inout: DeviceMutPtr,
+    cos_sin_cache: DevicePtr,
+    mrope_table: DevicePtr,
+    stride: i32,
+    num_tokens: i32,
+    num_heads: i32,
+    head_dim: i32,
+    max_position: i32,
+    stream: OnecatStream,
+) -> Result<()> {
+    check(unsafe {
+        ffi::onecat_hy41_rope_tail64_mrope_fp16(
+            x_inout.as_mut_ptr(),
+            cos_sin_cache.as_typed_ptr::<f32>(),
+            mrope_table.as_typed_ptr::<i32>(),
+            stride,
+            num_tokens,
+            num_heads,
+            head_dim,
+            max_position,
+            stream,
+        )
+    })?;
+    Ok(())
+}
+
+/// Hy4.1-flash: rotate newly pooled indexer keys from scalar `4*g` to 3D MRoPE positions.
+#[inline]
+pub fn hy41_indexer_pool_mrope_fix_fp16(
+    pooled: DeviceMutPtr,
+    cos_sin_cache: DevicePtr,
+    mrope_table: DevicePtr,
+    stride: i32,
+    table_len: i32,
+    delta: i32,
+    max_position: i32,
+    group_start: i32,
+    num_groups: i32,
+    stream: OnecatStream,
+) -> Result<()> {
+    check(unsafe {
+        ffi::onecat_hy41_indexer_pool_mrope_fix_fp16(
+            pooled.as_mut_ptr(),
+            cos_sin_cache.as_typed_ptr::<f32>(),
+            mrope_table.as_typed_ptr::<i32>(),
+            stride,
+            table_len,
+            delta,
+            max_position,
+            group_start,
+            num_groups,
+            stream,
+        )
+    })?;
+    Ok(())
+}

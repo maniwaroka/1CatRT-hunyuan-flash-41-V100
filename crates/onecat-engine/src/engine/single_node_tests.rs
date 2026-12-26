@@ -41,6 +41,7 @@ fn test_sched_cfg() -> SchedulerRebuildConfig {
         eos_token_ids: vec![63],
         prefill_lane: None,
         scheduler_policy: Default::default(),
+        l3_prefix: None,
     }
 }
 fn mock_wake_report(rank: usize) -> RankInitReport {
@@ -71,6 +72,9 @@ fn mock_wake_report(rank: usize) -> RankInitReport {
         supports_decode_frontier_checkpoints: false,
         supports_embeddings: true,
         has_vision_tower: false,
+        l3_kv_block_bytes: 0,
+        l3_state_max_bytes: 0,
+        l3_shared_tp_replicas: false,
     }
 }
 fn push_test_req(

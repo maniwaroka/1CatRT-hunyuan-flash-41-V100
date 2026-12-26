@@ -347,6 +347,37 @@ OnecatStatus onecat_vision_tail_query_sdpa_fp16(const void* qkv, const float* ro
                                                 int32_t dim, int32_t pairs, float eps,
                                                 OnecatStream stream);
 
+// ============================================================================
+// Hy4.1-flash vision tower + 3D MRoPE helpers
+// ============================================================================
+
+// 2x2 spatial merge in Conv2d (c, dy, dx) column order: `out[cell, c*4 + dy*2+dx] =
+// normed[src_patch(2*oy+dy, 2*ox+dx), c]` (FP16, row-major patches after RMSNorm).
+OnecatStatus onecat_hy41_vision_merge_fp16(const void* normed, void* out,
+                                           int32_t grid_h, int32_t grid_w,
+                                           int32_t hidden, OnecatStream stream);
+
+// Map FP32 projector cells `[oh*ow, hidden]` to FP16 rows `[oh*(ow+1), hidden]`; the
+// trailing column of every row is the learned `newline` FP16 vector.
+OnecatStatus onecat_hy41_vision_rowmap_newline_fp16(
+    const float* cells, const void* newline, void* rows, int32_t oh, int32_t ow,
+    int32_t hidden, OnecatStream stream);
+
+// Interleaved 3D MRoPE (`mrope_section=[12,10,10]`) on the trailing 64 dims of
+// `x_inout [num_tokens, num_heads, head_dim]` FP16; `mrope_table` is `[3, stride]` I32
+// (T/H/W positions per token), `cos_sin_cache` is the 1D `[max_position, 64]` table.
+OnecatStatus onecat_hy41_rope_tail64_mrope_fp16(
+    void* x_inout, const float* cos_sin_cache, const int32_t* mrope_table,
+    int32_t stride, int32_t num_tokens, int32_t num_heads, int32_t head_dim,
+    int32_t max_position, OnecatStream stream);
+
+// Rotate newly pooled indexer keys (already roped at scalar `4*g`) to the 3D MRoPE
+// position of token `4*g`; indices past `table_len` use isotropic `idx + delta`.
+OnecatStatus onecat_hy41_indexer_pool_mrope_fix_fp16(
+    void* pooled, const float* cos_sin_cache, const int32_t* mrope_table,
+    int32_t stride, int32_t table_len, int32_t delta, int32_t max_position,
+    int32_t group_start, int32_t num_groups, OnecatStream stream);
+
 #ifdef __cplusplus
 }
 #endif

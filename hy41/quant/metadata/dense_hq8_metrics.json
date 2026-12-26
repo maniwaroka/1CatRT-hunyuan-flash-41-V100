@@ -1,0 +1,79 @@
+{
+ "sha256": "c3d5363540727dcb736f26da2c43f608941ddd48d720e06c0125f3352094d1be",
+ "tensors": 517,
+ "params": 6553534464,
+ "mean_nrmse": 0.005078496365329596,
+ "worst": [
+  {
+   "name": "model.layers.28.self_attn.q_a_proj.weight",
+   "rows": 1024,
+   "cols": 3072,
+   "nrmse": 0.005093785341635668,
+   "secs": 0.8350131511688232
+  },
+  {
+   "name": "model.layers.13.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "nrmse": 0.0050932762327560695,
+   "secs": 0.06537199020385742
+  },
+  {
+   "name": "model.layers.5.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "nrmse": 0.005092675102619753,
+   "secs": 1.4431233406066895
+  },
+  {
+   "name": "model.layers.13.self_attn.compressed_indexer.query_projection.weight",
+   "rows": 2048,
+   "cols": 1024,
+   "nrmse": 0.005092260941839546,
+   "secs": 0.47200679779052734
+  },
+  {
+   "name": "model.layers.13.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "nrmse": 0.005091458565165781,
+   "secs": 0.9342532157897949
+  },
+  {
+   "name": "model.layers.15.mlp.shared_experts.gate_proj.weight",
+   "rows": 1536,
+   "cols": 3072,
+   "nrmse": 0.005091420993714232,
+   "secs": 1.0990278720855713
+  },
+  {
+   "name": "model.layers.5.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "nrmse": 0.0050911981213526865,
+   "secs": 0.07703232765197754
+  },
+  {
+   "name": "model.layers.30.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "nrmse": 0.005090863554179615,
+   "secs": 1.7123405933380127
+  },
+  {
+   "name": "model.layers.33.mlp.routed_expert_up_proj.weight",
+   "rows": 3072,
+   "cols": 1536,
+   "nrmse": 0.005090324105015001,
+   "secs": 1.5857045650482178
+  },
+  {
+   "name": "model.layers.33.self_attn.compressed_indexer.token_key_projection.weight",
+   "rows": 128,
+   "cols": 3072,
+   "nrmse": 0.0050901871169845075,
+   "secs": 0.06244087219238281
+  }
+ ],
+ "created": "2026-12-25T00:27:56+0800"
+}

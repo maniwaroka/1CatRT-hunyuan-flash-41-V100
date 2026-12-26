@@ -1,0 +1,85 @@
+{
+ "rows": 12,
+ "accuracy_bf16": 0.4166666666666667,
+ "accuracy_quant": 0.4166666666666667,
+ "selection_agreement": 1.0,
+ "per_question": [
+  {
+   "i": 0,
+   "gold": "D",
+   "bf16": "D",
+   "quant": "D"
+  },
+  {
+   "i": 1,
+   "gold": "D",
+   "bf16": "D",
+   "quant": "D"
+  },
+  {
+   "i": 2,
+   "gold": "B",
+   "bf16": "D",
+   "quant": "D"
+  },
+  {
+   "i": 3,
+   "gold": "B",
+   "bf16": "C",
+   "quant": "C"
+  },
+  {
+   "i": 4,
+   "gold": "C",
+   "bf16": "C",
+   "quant": "C"
+  },
+  {
+   "i": 5,
+   "gold": "B",
+   "bf16": "D",
+   "quant": "D"
+  },
+  {
+   "i": 6,
+   "gold": "D",
+   "bf16": "D",
+   "quant": "D"
+  },
+  {
+   "i": 7,
+   "gold": "B",
+   "bf16": "D",
+   "quant": "D"
+  },
+  {
+   "i": 8,
+   "gold": "B",
+   "bf16": "D",
+   "quant": "D"
+  },
+  {
+   "i": 9,
+   "gold": "C",
+   "bf16": "A",
+   "quant": "A"
+  },
+  {
+   "i": 10,
+   "gold": "D",
+   "bf16": "D",
+   "quant": "D"
+  },
+  {
+   "i": 11,
+   "gold": "C",
+   "bf16": "D",
+   "quant": "D"
+  }
+ ],
+ "secs": 7237.3,
+ "note": "12-row probe, next-letter scoring; not a benchmark",
+ "protocol": "Raw completion '<problem>\\nAnswer:' and next-letter probability at the last position; no chat template/thinking; 12 rows.",
+ "caveat": "Tiny sanity probe only. Absolute accuracy is not comparable to official or Eco README GPQA numbers; the meaningful observation is 12/12 selection agreement.",
+ "comparable_to_official": false
+}

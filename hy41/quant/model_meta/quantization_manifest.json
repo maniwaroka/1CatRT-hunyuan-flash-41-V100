@@ -1,0 +1,54 @@
+{
+ "model": "Tencent-Hunyuan/Hy4.1-flash hybrid mixed-precision pack",
+ "created": "2026-12-25T04:24:39+0800",
+ "packs": {
+  "experts.nvfp4.bin": {
+   "bytes": 83576037376,
+   "sha256": "efdc84300e7423c5f395064b91995b07df6c41afbd25632ac5b19c510f032689"
+  },
+  "dense.hq8": {
+   "bytes": 6963188224,
+   "sha256": "c3d5363540727dcb736f26da2c43f608941ddd48d720e06c0125f3352094d1be"
+  },
+  "engram.int8.bin": {
+   "bytes": 66000641600,
+   "sha256": "f31a999c0b71f15284b632917b59f5357a1413b34e660020477f0ed15f64e410"
+  },
+  "rest.safetensors": {
+   "bytes": 3547501188,
+   "sha256": "fa8acb815f2ffd1a10af52439ee79aaf951443bfabad3f64ced691c845f07e8b"
+  }
+ },
+ "counts": {
+  "expert_slots": 20992,
+  "dense_tensors": 517,
+  "dense_params": 6553534464,
+  "engram_rows": 660006416
+ },
+ "quality": {
+  "experts_nrmse_pct": 8.124,
+  "dense_mean_nrmse_pct": 0.508,
+  "engram_row_nrmse_pct": 0.804
+ },
+ "accuracy": {
+  "ppl_bf16": 90.16019701957703,
+  "ppl_quant": 95.11192679405212,
+  "kl_mean": 0.10214076098054647,
+  "top1_agree": 0.8397113680839539
+ },
+ "source": {
+  "repo": "Tencent-Hunyuan/Hy4.1-flash",
+  "files_verified": 152,
+  "safetensors_shards": 132,
+  "bf16_bytes": 440533691524,
+  "bf16_path": "models/hy41-flash/bf16",
+  "retained": false,
+  "deleted": true,
+  "deleted_at": "2026-12-25T09:46:29+0800",
+  "note": "BF16 source deleted after 152/152 file verification; hybrid directory is self-contained."
+ },
+ "output_bytes": 160087368388,
+ "compression_ratio_vs_bf16": 0.363394,
+ "reduction_vs_bf16": 0.636606,
+ "accuracy_protocol": "4 short teacher-forced texts; GPQA 12-row raw-completion sanity probe (not official benchmark)."
+}

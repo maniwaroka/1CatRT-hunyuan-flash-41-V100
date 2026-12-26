@@ -624,12 +624,20 @@ __global__ __launch_bounds__(256, 4) void moe_nvfp4_add_shared_kernel(
   }
 }
 
+// Up-matrix global scale: explicit array, else nonzero host value, else the
+// gate-matrix scale (backward compatible with single-scale callers).
+__device__ __forceinline__ float nvfp4_raw_up_gscale(
+    const float* __restrict__ up_gs, int e, float up_host, float gate_gsc) {
+  if (up_gs != nullptr) return __ldg(up_gs + e);
+  return (up_host != 0.0f) ? up_host : gate_gsc;
+}
+
 __global__ __launch_bounds__(128, 8) void moe_nvfp4_raw_w13_swiglu_kernel(
     const half* __restrict__ hidden_states, const uint8_t* __restrict__ w13_c,
     const uint8_t* __restrict__ w13_s, const float* __restrict__ w13_gs,
-    float gs_host, const int32_t* __restrict__ expert_ids,
-    half* __restrict__ inter_slots, int E, int top_k, int H, int I,
-    float swiglu_limit, int32_t activation) {
+    float gs_host, const float* __restrict__ w13_up_gs, float up_gs_host,
+    const int32_t* __restrict__ expert_ids, half* __restrict__ inter_slots,
+    int E, int top_k, int H, int I, float swiglu_limit, int32_t activation) {
   const int col = static_cast<int>(blockIdx.y) * 4 + (threadIdx.x >> 5);
   const int slot = static_cast<int>(blockIdx.x), lane = threadIdx.x & 31;
   if (col >= I) return;
@@ -654,9 +662,11 @@ __global__ __launch_bounds__(128, 8) void moe_nvfp4_raw_w13_swiglu_kernel(
                                   a23),
               fp8_e4m3_to_f32(__ldg(w13_s + ub + g)), ua);
   }
-  const float gsc = nvfp4_load_gscale(w13_gs, e, gs_host);
-  ga = warp_reduce_sum(ga) * gsc;
-  ua = warp_reduce_sum(ua) * gsc;
+  const float gsc_g = nvfp4_load_gscale(w13_gs, e, gs_host);
+  const float gsc_u =
+      nvfp4_raw_up_gscale(w13_up_gs, e, up_gs_host, gsc_g);
+  ga = warp_reduce_sum(ga) * gsc_g;
+  ua = warp_reduce_sum(ua) * gsc_u;
   if (lane == 0) {
     apply_swiglu_limit(ga, ua, swiglu_limit);
     inter_slots[static_cast<size_t>(slot) * I + col] =
@@ -947,7 +957,8 @@ OnecatStatus onecat_moe_nvfp4_grouped_forward(
         static_cast<const half*>(d->hidden_states),
         static_cast<const uint8_t*>(d->w13_codes),
         static_cast<const uint8_t*>(d->w13_scales), d->w13_gscales,
-        d->w13_global_scale_host, d->expert_ids, inter, E, tk, H, I,
+        d->w13_global_scale_host, d->w13_up_gscales,
+        d->w13_up_global_scale_host, d->expert_ids, inter, E, tk, H, I,
         d->swiglu_limit, act_mode);
     OnecatStatus st = check_kernel_launch("moe_nvfp4_raw_w13_swiglu_kernel");
     if (st != ONECAT_OK) return st;
@@ -1048,6 +1059,8 @@ OnecatStatus onecat_moe_nvfp4_grouped_forward(
       w13.w13_qscales = d->w13_scales;
       w13.w13_gscales = d->w13_gscales;
       w13.w13_global_scale_host = d->w13_global_scale_host;
+      w13.w13_up_gscales = d->w13_up_gscales;
+      w13.w13_up_global_scale_host = d->w13_up_global_scale_host;
       w13.perm = perm;
       w13.gids = gids + first;
       w13.goff = goff + first;

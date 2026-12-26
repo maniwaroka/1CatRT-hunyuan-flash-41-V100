@@ -65,6 +65,7 @@ fn test_cfg(dp_size: usize) -> DpSchedulerConfig {
             dp_kv_migrate: true,
             dp_kv_migrate_min_tokens: 1024,
             l3_nvme_gb: 64.0,
+            l3_nvme_dir: onecat_plan::L3DirPath::default(),
             phase_separated_only: true,
         },
         block_size: 512,

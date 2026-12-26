@@ -133,6 +133,64 @@ fn test_qwen_pictures_keep_the_detail_the_model_allows() {
     }
 }
 
+#[test]
+fn test_hy41_metadata_reads_processor_config_and_vision_token_ids() {
+    let dir = std::env::temp_dir().join(format!("onecat-vision-hy41-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("config.json"),
+        r#"{
+            "model_type": "hy_v4_flash",
+            "architectures": ["HYV4FlashForConditionalGeneration"],
+            "image_token_id": 120120,
+            "image_start_token_id": 120118,
+            "image_end_token_id": 120119,
+            "image_newline_token_id": 120121,
+            "vision_config": {
+                "model_type": "hy_v4_flash",
+                "hidden_size": 1152,
+                "num_hidden_layers": 27,
+                "num_attention_heads": 16,
+                "intermediate_size": 4304,
+                "patch_size": 16,
+                "spatial_merge_size": 2,
+                "temporal_patch_size": 1,
+                "out_hidden_size": 3072,
+                "img_max_token_num": 4096
+            }
+        }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("processor_config.json"),
+        r#"{
+            "image_processor": {
+                "patch_size": 16,
+                "merge_size": 2,
+                "temporal_patch_size": 1,
+                "min_pixels": 4096,
+                "max_pixels": 4194304,
+                "resample": 1,
+                "image_mean": [0.5, 0.5, 0.5],
+                "image_std": [0.5, 0.5, 0.5]
+            },
+            "processor_class": "HYV4FlashProcessor"
+        }"#,
+    )
+    .unwrap();
+    let meta = VisionModelMetadata::from_model_dirs(&dir, &dir);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(meta.arch, crate::VisionArch::HyV41);
+    assert_eq!(meta.patch_size, 16);
+    assert_eq!(meta.merge_size, 2);
+    assert_eq!(meta.temporal_patch_size, 1);
+    assert_eq!((meta.min_pixels, meta.max_pixels), (4096, 4_194_304));
+    assert_eq!(meta.vision_start_token_id, 120118);
+    assert_eq!(meta.vision_end_token_id, 120119);
+    assert_eq!(meta.image_token_id, 120120);
+    assert_eq!(meta.max_image_tokens, 4096);
+}
+
 /// Threads share the patches: every row must still be the one its place in the grid says.
 #[test]
 fn test_pos_embed_of_a_large_grid_is_the_same_row_by_row() {
@@ -240,5 +298,24 @@ fn test_gguf_mmproj_config_resolves_qwen_vl_adapter() {
             meta.image_token_id
         ),
         (3, 4, 5)
+    );
+}
+
+/// Hy4.1-flash preprocessing parity: the same 37x23 RGB pattern resized by Pillow's
+/// `Image.Resampling.BICUBIC` to the smart_resize target (96x64) must match bit for bit.
+#[test]
+fn test_hy41_preprocess_matches_pillow_bicubic() {
+    let b64 = "iVBORw0KGgoAAAANSUhEUgAAACUAAAAXCAIAAAADThHyAAAA7UlEQVR4nM2VMQ6DMAxFaY3lwfLQoR0YGHqPjj1OR47EoXoOLtABSJ2Q0ARCVMmyrK+vkPD45FRVFaEUqzOwAA/Feg0sgA3gG1AAD5/H5w2Ahbo537iRfh7Mvry6+PTu5zqEvTlfo3Zx4FyOH/0DP12PADPt7+L8c7E4/JrAe0/V3Zl4cm7gd0nzs+XfwK+NdU4rt7Q7f6u5ZEd/an/W/LFHJ9uTKX8c69+dP86WP5m/xtZWXoqTqZvtmfiRy9vNn54DPZjXULf8Kfw4jStt55fvH1vbGBb3GS91zSOo01e8xuUvWy7vq/njY+/CD/VTN+Hc6sNgAAAAAElFTkSuQmCC";
+    let url = format!("data:image/png;base64,{b64}");
+    let img = decode_image_data_url(&url, None).unwrap();
+    assert_eq!((img.width, img.height), (37, 23));
+    let g = crate::smart_resize_grid(img.height, img.width, 16, 2, 4096, 4_194_304).unwrap();
+    assert_eq!((g.height, g.width), (64, 96));
+    assert_eq!((g.grid_h, g.grid_w, g.merged_h, g.merged_w), (4, 6, 2, 3));
+    let resized = crate::resize_rgb_bicubic(&img, g.height, g.width).unwrap();
+    assert_eq!(
+        crate::fnv1a_64_bytes(&resized.data),
+        0xae14_7f30_958d_b6ab,
+        "resized RGB differs from Pillow BICUBIC reference"
     );
 }

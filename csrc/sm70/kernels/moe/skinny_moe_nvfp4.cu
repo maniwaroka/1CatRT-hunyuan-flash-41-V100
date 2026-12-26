@@ -26,6 +26,7 @@ using onecat::sm70::nvfp4_moe_detail::kW13MinBlocksOneRowPass;
 using onecat::sm70::nvfp4_moe_detail::kW13MinBlocksRowReuse;
 using onecat::sm70::nvfp4_moe_detail::mma_k16_nvfp4_qpn2;
 using onecat::sm70::nvfp4_moe_detail::nvfp4_load_gscale;
+using onecat::sm70::nvfp4_moe_detail::nvfp4_load_up_gscale;
 using onecat::sm70::nvfp4_moe_detail::nvfp4_load_u2_safe;
 using onecat::sm70::nvfp4_moe_detail::w13_uses_vec4_dispatch;
 using onecat::sm70::nvfp4_moe_detail::w13_z_shift;
@@ -148,6 +149,7 @@ __global__ __launch_bounds__(256, MIN_BLOCKS)
 void skinny_moe_nvfp4_w13_vec4_kernel(
     const uint8_t* __restrict__ qcodes, const uint8_t* __restrict__ qscales,
     const float* __restrict__ gscales, float gscale_host,
+    const float* __restrict__ up_gscales, float up_gscale_host,
     const half* __restrict__ x, half* __restrict__ inter_slots,
     const int* __restrict__ perm, const int* __restrict__ gids,
     const int* __restrict__ goff, int H, int N_half, int top_k,
@@ -190,11 +192,15 @@ void skinny_moe_nvfp4_w13_vec4_kernel(
     const int qp = (lane >> 2) & 3;
     const int swz = (lane & 1) << 2;
     const int col0 = qp * 8 + (((lane >> 1) & 1) << 1);
-    const float ep_sc = nvfp4_load_gscale(gscales, e, gscale_host) * 128.0f;
+    const float gsc_g = nvfp4_load_gscale(gscales, e, gscale_host);
+    const float gsc_u =
+        nvfp4_load_up_gscale(up_gscales, e, up_gscale_host, gsc_g);
+    const float ep_sc_g = gsc_g * 128.0f;
+    const float ep_sc_u = gsc_u * 128.0f;
     nvfp4_w13_flush_8rows(smem.cs, cg, cu, warp, lane, tid, col0 ^ swz,
                           (col0 + 4) ^ swz, static_cast<int>(blockIdx.x) * 32,
-                          N_half, perm, slot_base, rows, ep_sc, swiglu_limit,
-                          activation, inter_slots);
+                          N_half, perm, slot_base, rows, ep_sc_g, ep_sc_u,
+                          swiglu_limit, activation, inter_slots);
   };
 
   if constexpr (MODE == 0) {
@@ -440,6 +446,7 @@ template <bool Vec4>
 __global__ __launch_bounds__(256, 3) void skinny_moe_nvfp4_w13_generic_kernel(
     const uint8_t* __restrict__ qcodes, const uint8_t* __restrict__ qscales,
     const float* __restrict__ gscales, float gscale_host,
+    const float* __restrict__ up_gscales, float up_gscale_host,
     const half* __restrict__ x, half* __restrict__ inter_slots,
     const int* __restrict__ perm, const int* __restrict__ gids,
     const int* __restrict__ goff, int hidden_size, int inter_size, int top_k,
@@ -455,7 +462,11 @@ __global__ __launch_bounds__(256, 3) void skinny_moe_nvfp4_w13_generic_kernel(
   const int lane = tid & 31, warp = tid >> 5;
   const int qp = (lane >> 2) & 3;
   const int r = (lane & 3) + ((lane & 16) ? 4 : 0);
-  const float ep_sc = nvfp4_load_gscale(gscales, e, gscale_host) * 128.0f;
+  const float gsc_g = nvfp4_load_gscale(gscales, e, gscale_host);
+  const float gsc_u =
+      nvfp4_load_up_gscale(up_gscales, e, up_gscale_host, gsc_g);
+  const float ep_sc_g = gsc_g * 128.0f;
+  const float ep_sc_u = gsc_u * 128.0f;
   const int swz = (lane & 1) << 2;
   const int col0 = qp * 8 + (((lane >> 1) & 1) << 1);
   const int c0_swz = col0 ^ swz, c4_swz = (col0 + 4) ^ swz;
@@ -473,8 +484,9 @@ __global__ __launch_bounds__(256, 3) void skinny_moe_nvfp4_w13_generic_kernel(
                                     inter_size >> 5, hidden_size >> 4, warp,
                                     lane);
     nvfp4_w13_flush_8rows(smem.cs, cg, cu, warp, lane, tid, c0_swz, c4_swz,
-                          tile * 32, inter_size, perm, beg + base, rows, ep_sc,
-                          swiglu_limit, activation, inter_slots);
+                          tile * 32, inter_size, perm, beg + base, rows,
+                          ep_sc_g, ep_sc_u, swiglu_limit, activation,
+                          inter_slots);
   }
 }
 
@@ -519,22 +531,23 @@ inline const W13Vec4Variant& w13_vec4_variant_for(int32_t hidden,
 inline OnecatStatus launch_nvfp4_w13_vec4_dispatch(
     const W13Vec4Variant& variant, dim3 grid, int num_tokens,
     const uint8_t* qc, const uint8_t* qs, const float* gs, float gs_host,
+    const float* up_gs, float up_gs_host,
     const half* x, half* inter, const int* perm, const int* gids,
     const int* goff, int H, int I, int tk, float swiglu_limit,
     int32_t activation, cudaStream_t cs) {
   if (num_tokens <= 8) {
     const W13Vec4Kernel kernel = variant.one_row_pass;
-    kernel<<<grid, kW13Vec4Threads, 0, cs>>>(qc, qs, gs, gs_host, x, inter,
-                                             perm, gids, goff, H, I, tk,
-                                             swiglu_limit, activation, 0);
+    kernel<<<grid, kW13Vec4Threads, 0, cs>>>(qc, qs, gs, gs_host, up_gs,
+                                             up_gs_host, x, inter, perm, gids,
+                                             goff, H, I, tk, swiglu_limit,
+                                             activation, 0);
   } else {
     const int z_shift = w13_z_shift(num_tokens);
     const dim3 grid_z(grid.x, grid.y << z_shift, 1u);
     const W13Vec4Kernel kernel = variant.row_reuse;
-    kernel<<<grid_z, kW13Vec4Threads, 0, cs>>>(qc, qs, gs, gs_host, x, inter,
-                                               perm, gids, goff, H, I, tk,
-                                               swiglu_limit, activation,
-                                               z_shift);
+    kernel<<<grid_z, kW13Vec4Threads, 0, cs>>>(
+        qc, qs, gs, gs_host, up_gs, up_gs_host, x, inter, perm, gids, goff, H,
+        I, tk, swiglu_limit, activation, z_shift);
   }
   return check_kernel_launch("skinny_moe_nvfp4_w13_vec4_kernel");
 }
@@ -603,17 +616,20 @@ OnecatStatus launch_skinny_nvfp4_w13_ex(const OnecatMoeSkinnyNvfp4W13Desc* d,
   if (w13_uses_vec4_dispatch(d->vec4_interleaved, H, d->num_tokens)) {
     return launch_nvfp4_w13_vec4_dispatch(
         w13_vec4_variant_for(H, tk), grid, d->num_tokens, qc, qs,
-        d->w13_gscales, d->w13_global_scale_host, x, inter, d->perm, d->gids,
-        d->goff, H, I, tk, d->swiglu_limit, activation, cs);
+        d->w13_gscales, d->w13_global_scale_host, d->w13_up_gscales,
+        d->w13_up_global_scale_host, x, inter, d->perm, d->gids, d->goff, H, I,
+        tk, d->swiglu_limit, activation, cs);
   }
   if (d->vec4_interleaved) {
     skinny_moe_nvfp4_w13_generic_kernel<true><<<grid, 256, 0, cs>>>(
-        qc, qs, d->w13_gscales, d->w13_global_scale_host, x, inter, d->perm,
-        d->gids, d->goff, H, I, tk, d->swiglu_limit, activation);
+        qc, qs, d->w13_gscales, d->w13_global_scale_host, d->w13_up_gscales,
+        d->w13_up_global_scale_host, x, inter, d->perm, d->gids, d->goff, H, I,
+        tk, d->swiglu_limit, activation);
   } else {
     skinny_moe_nvfp4_w13_generic_kernel<false><<<grid, 256, 0, cs>>>(
-        qc, qs, d->w13_gscales, d->w13_global_scale_host, x, inter, d->perm,
-        d->gids, d->goff, H, I, tk, d->swiglu_limit, activation);
+        qc, qs, d->w13_gscales, d->w13_global_scale_host, d->w13_up_gscales,
+        d->w13_up_global_scale_host, x, inter, d->perm, d->gids, d->goff, H, I,
+        tk, d->swiglu_limit, activation);
   }
   return check_kernel_launch("skinny_moe_nvfp4_w13_generic_kernel");
 }

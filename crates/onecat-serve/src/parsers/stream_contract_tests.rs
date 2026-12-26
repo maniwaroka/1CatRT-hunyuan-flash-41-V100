@@ -21,7 +21,7 @@ use super::{
 };
 
 /// Exhaustive enumeration of every `ToolParserKind` variant.
-const ALL_TOOL_PARSER_KINDS: [ToolParserKind; 9] = [
+const ALL_TOOL_PARSER_KINDS: [ToolParserKind; 10] = [
     ToolParserKind::None,
     ToolParserKind::HermesQwen,
     ToolParserKind::DeepSeekV41,
@@ -31,6 +31,7 @@ const ALL_TOOL_PARSER_KINDS: [ToolParserKind; 9] = [
     ToolParserKind::Mistral,
     ToolParserKind::MuseGlimmer,
     ToolParserKind::Glm,
+    ToolParserKind::Hy41,
 ];
 
 const LARGE_CODE_BODY: &str = concat!(
@@ -230,6 +231,21 @@ fn fixtures_for_kind(kind: ToolParserKind) -> Vec<StreamingContractFixture> {
             expected_args,
             strict_bad_payload: "<tool_call>write_file<arg_key>path</arg_key><arg_value>a</arg_value></tool_call>",
         }],
+        ToolParserKind::Hy41 => vec![StreamingContractFixture {
+            label: "hy41-native-xml",
+            kind,
+            family: ParserFamily::Hy41,
+            body_before_close: format!(
+                "Writing.<tool_calls:opensource><tool_call:opensource>write_file\
+                 <arg_key:opensource>path</arg_key:opensource><arg_value:opensource>src/solver.rs</arg_value:opensource>\
+                 <arg_key:opensource>content</arg_key:opensource><arg_value:opensource>{LARGE_CODE_BODY}</arg_value:opensource>\
+                 <arg_key:opensource>line_count</arg_key:opensource><arg_value:opensource>10</arg_value:opensource>"
+            ),
+            closing_tail: "</tool_call:opensource></tool_calls:opensource>",
+            expected_name: "write_file",
+            expected_args,
+            strict_bad_payload: "",
+        }],
     }
 }
 
@@ -412,6 +428,7 @@ fn end_to_end_sse_typewriter_delivers_mid_stream_deltas_across_all_three_protoco
         ToolParserKind::MuseGlimmer,
         ToolParserKind::Gemma4,
         ToolParserKind::Glm,
+        ToolParserKind::Hy41,
     ];
     for kind in target_families {
         let fx = &fixtures_for_kind(kind)[0];

@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use onecat_plan::{
     DEFAULT_PREFIX_STATE_VRAM_RATIO, DEFAULT_SCHEDULE_CONSERVATIVENESS, HybridCheckpointLevelKind,
-    PdRole, QsaIndexMode, RadixEvictionPolicyKind, SchedulePolicyKind, SchedulerPolicyConfig,
-    ShortPromptChunking, TopologyConfig,
+    L3DirPath, PdRole, QsaIndexMode, RadixEvictionPolicyKind, SchedulePolicyKind,
+    SchedulerPolicyConfig, ShortPromptChunking, TopologyConfig,
 };
 
 /// SGLang-aligned scheduler & unified prefix-cache CLI knobs shared across `plan`, `bench`, and `serve`.
@@ -69,12 +69,24 @@ pub(crate) struct SchedulerCliArgs {
     /// L3 NVMe KV cache capacity in GiB (`0.0` disables L3 NVMe tiering).
     #[arg(long, default_value_t = 0.0)]
     pub(crate) l3_nvme_gb: f32,
+    /// Persistent SSD L3 prefix-cache directory (e.g. `/var/cache/hy41/l3`); required
+    /// when `--l3-nvme-gb > 0` on the single-node Hy4.1 engine. Entries are bounded to the
+    /// `--l3-nvme-gb` budget with LRU eviction.
+    #[arg(long)]
+    pub(crate) l3_nvme_dir: Option<String>,
     /// Disable fast intra-node cross-DP KV migration when running lockstep DP > 1.
     #[arg(long)]
     pub(crate) no_dp_kv_migrate: bool,
     /// Enforce pure Prefill/Decode phase separation (disable mixed chunked-prefill steps).
     #[arg(long)]
     pub(crate) phase_separated_only: bool,
+    /// Hy4.1 L1 GPU hot KV pool upper bound in blocks (`0` = planner upper bound).
+    /// Runtime also caps by actual free VRAM with --hy41-hot-reserve-gb kept free.
+    #[arg(long, default_value_t = 3072)]
+    pub(crate) hy41_hot_blocks: usize,
+    /// GPU VRAM headroom (GiB) kept free when sizing the Hy4.1 L1 hot KV pool.
+    #[arg(long, default_value_t = 2.0)]
+    pub(crate) hy41_hot_reserve_gb: f32,
 }
 
 impl SchedulerCliArgs {
@@ -112,12 +124,15 @@ impl SchedulerCliArgs {
                 self.short_prompt_chunk,
                 self.short_prompt_threshold,
             )?,
+            hy41_hot_blocks: self.hy41_hot_blocks,
+            hy41_hot_reserve_gb: self.hy41_hot_reserve_gb,
             topology: TopologyConfig {
                 dp_size: self.dp,
                 ep_size: self.ep,
                 dp_kv_migrate: !self.no_dp_kv_migrate,
                 dp_kv_migrate_min_tokens: 4096,
                 l3_nvme_gb: self.l3_nvme_gb,
+                l3_nvme_dir: L3DirPath::new(self.l3_nvme_dir.as_deref().unwrap_or(""))?,
                 phase_separated_only: self.phase_separated_only,
             },
         };
@@ -165,6 +180,24 @@ impl BenchPrefixMode {
         match self {
             Self::Cold => "cold",
             Self::Warm => "warm",
+        }
+    }
+}
+
+/// Dense projection storage selector for `onecat pack` on Hy4.1-flash hybrid packs.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hy41DenseArg {
+    /// Native HQ8-32M: INT8 codes (`hq8_wht32`) + separate FP16 per-32 scales.
+    Hq8,
+    /// Legacy M1 fallback: inverse-WHT-32 dequantized FP16 weights.
+    F16,
+}
+
+impl From<Hy41DenseArg> for onecat_weights::Hy41DenseMode {
+    fn from(value: Hy41DenseArg) -> Self {
+        match value {
+            Hy41DenseArg::Hq8 => Self::Hq8,
+            Hy41DenseArg::F16 => Self::F16,
         }
     }
 }
@@ -281,6 +314,13 @@ pub(crate) enum Commands {
         mmproj: Option<PathBuf>,
         #[arg(long)]
         qpn2: bool,
+        /// Hy4.1-flash dense projection storage: `hq8` (native HQ8-32M codes + FP16 per-32
+        /// scales, default) or `f16` (legacy inverse-WHT-32 dequantized FP16 fallback).
+        #[arg(long, value_enum, default_value_t = Hy41DenseArg::Hq8)]
+        dense: Hy41DenseArg,
+        /// Include Hy4.1-flash `model.dfly_layers.*` DFly2.1 drafter tensors in the pack.
+        #[arg(long)]
+        include_dfly: bool,
         #[arg(long)]
         no_dedup_replicated: bool,
         /// Refresh only `tokenizer.json` / `tokenizer_config.json` / `pack_meta.json` in an

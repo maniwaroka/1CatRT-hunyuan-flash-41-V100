@@ -446,7 +446,8 @@ impl DeepseekV41Rank {
                 }
                 LinearWeight::Nvfp4 { .. }
                 | LinearWeight::Wna16 { .. }
-                | LinearWeight::GgufNative { .. } => *wo_a,
+                | LinearWeight::GgufNative { .. }
+                | LinearWeight::Hq8 { .. } => *wo_a,
             }
         };
 

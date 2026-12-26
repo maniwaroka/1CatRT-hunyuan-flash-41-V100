@@ -344,13 +344,25 @@ pub fn resolve_l2_state_pool_budget(
 
 /// Estimates per-rank GPU and Host bytes for one prefix-state snapshot slot for any model family.
 /// Returns `(kind, gpu_slot_bytes, host_slot_bytes)`.
+///
+/// `max_context` is the resolved effective context ceiling; Hy4.1-flash only keeps external
+/// prefix state when its M1.5 IndexPool is active (`max_context > 2048`).
 pub fn estimate_prefix_state_slot_bytes(
     model_cfg: &ModelConfig,
     config: &EngineConfig,
     kv_codec: KvCodecKind,
     mtp_kv_layers: u64,
+    max_context: usize,
 ) -> (PrefixStateKind, u64, u64) {
-    let kind = model_cfg.prefix_state_kind();
+    let kind = if model_cfg.family == ModelFamily::Hy41Flash
+        && max_context <= crate::hy41_config::HY41_INDEX_CAUSAL_LIMIT
+    {
+        // Below the causal DSA limit the runner keeps no IndexPool state; prefix reuse stays on
+        // the pure-attention radix path with arbitrary block-aligned hits.
+        PrefixStateKind::None
+    } else {
+        model_cfg.prefix_state_kind()
+    };
     let tp = config.tp_size.max(1);
     let pp = config.pp_size.max(1);
     match kind {
@@ -367,6 +379,16 @@ pub fn estimate_prefix_state_slot_bytes(
             ModelFamily::Mistral5 => {
                 let slot = crate::mistral5_config::mistral5_gdp_slot_bytes_per_rank(model_cfg, tp);
                 (kind, slot, slot)
+            }
+            ModelFamily::Hy41Flash => {
+                // M1.5 IndexPool snapshots live in host RAM (0 GPU bytes), one per dedicated
+                // prefix slot: 12 DSA layers x (max_pools + 4 tail rows) x 128 F16.
+                let max_pools = max_context.div_ceil(crate::hy41_config::HY41_INDEX_KPOOL) + 2;
+                let slot = (crate::hy41_config::HY41_DSA_LAYER_COUNT
+                    * (max_pools + crate::hy41_config::HY41_INDEX_TAIL_ROWS)
+                    * crate::hy41_config::HY41_INDEX_HEAD_DIM
+                    * 2) as u64;
+                (kind, 0, slot)
             }
             _ => {
                 let slot = gdn_slot_bytes_per_rank(model_cfg, tp);

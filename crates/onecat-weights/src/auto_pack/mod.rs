@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 // Copyright (c) 2025-2026 1CatAI and contributors
+// onecat-loc-exempt: cohesive Hy4.1-flash DFly2.1 drafter state machine, target verify and MTP sync
 // 1Cat-vLLM 2.0.0 — Pure-Rust direct HF Safetensors / GGUF auto-packer and transparent
 // `.1cw` disk pack cache resolver (`resolve_or_prepare_pack_dir`).
 
@@ -16,13 +17,10 @@ use crate::format::ONECW_VERSION;
 use crate::gguf_pack::GgufPackSidecars;
 use crate::hf_linear::RankCtx;
 use crate::onecw_writer::{OnecwWriteStats, OnecwWriter};
-use crate::pack_dflash2::{
-    inspect_dflash2_spec, pack_dflash2_replicated_phase, pack_dflash2_sharded_phase,
-};
+use crate::pack_dflash2::{inspect_dflash2_spec, pack_dflash2_replicated_phase, pack_dflash2_sharded_phase};
 use crate::pack_ops::copy_hf_aux_files;
 use crate::pack_wna16::{detect_wna16_config, pack_wna16_to_onecw};
-use crate::safetensors::SafetensorsSource;
-use crate::source::{SourceFormat, WeightSource};
+use crate::{safetensors::SafetensorsSource, source::{SourceFormat, WeightSource}};
 
 mod detect;
 mod pack;
@@ -43,7 +41,11 @@ pub struct HfPackOptions {
     /// llama.cpp `mmproj-*.gguf` vision projector packed with a GGUF backbone.
     pub mmproj: Option<PathBuf>,
     pub prepack_qpn2: bool,
+    /// Include Hy4.1 `model.dfly_layers.*` DFly2.1 drafter tensors (TP-sharded + replicated).
+    pub include_dfly: bool,
     pub dedup_replicated: bool,
+    /// Hy4.1-flash dense storage: native HQ8-32M (`Hq8`, default) or legacy F16.
+    pub hy41_dense_mode: crate::pack_hy41::Hy41DenseMode,
 }
 
 impl Default for HfPackOptions {
@@ -58,7 +60,9 @@ impl Default for HfPackOptions {
             embed_from: None,
             mmproj: None,
             prepack_qpn2: false,
+            include_dfly: false,
             dedup_replicated: true,
+            hy41_dense_mode: crate::pack_hy41::Hy41DenseMode::Hq8,
         }
     }
 }
@@ -153,6 +157,9 @@ pub fn resolve_or_prepare_pack_dir_with_options(
         model_path
     };
     let base_tag = match fmt {
+        SourceFormat::Safetensors if crate::pack_hy41::is_hy41_hybrid_dir(cfg_dir) => {
+            "auto_hy41_hybrid"
+        }
         SourceFormat::Safetensors if detect_wna16_config(cfg_dir)?.is_some() => "auto_v21_wna16",
         SourceFormat::Safetensors => "auto_v2_st",
         SourceFormat::Gguf => "auto_v22_gguf",

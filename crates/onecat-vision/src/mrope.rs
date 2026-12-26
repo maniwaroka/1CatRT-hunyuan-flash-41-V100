@@ -48,6 +48,7 @@ pub fn resolve_mrope_config(
         || lower.contains("qwen2vl");
 
     let half_rot = (rotary_dim / 2) as i32;
+    let is_hy_v4 = lower.contains("hy_v4") || lower.contains("hyv4") || lower.contains("hy41");
     let section = match explicit_section {
         Some(sec)
             if sec[0] >= 0
@@ -58,6 +59,7 @@ pub fn resolve_mrope_config(
             sec
         }
         _ if is_qwen2_vl && rotary_dim == 128 => [16, 24, 24],
+        _ if is_hy_v4 && rotary_dim == 64 => [12, 10, 10],
         _ => default_mrope_section(rotary_dim),
     };
     let interleaved = explicit_interleaved.unwrap_or(!is_qwen2_vl);
@@ -245,6 +247,11 @@ mod tests {
         assert_eq!(
             resolve_mrope_config("qwen2_5_vl", 128, Some([20, 22, 22]), Some(true)),
             ([20, 22, 22], true)
+        );
+        // Hy4.1-flash MRoPE layout: t=12, h=10, w=10 interleaved on the tail-64 rotary dims.
+        assert_eq!(
+            resolve_mrope_config("HYV4FlashForConditionalGeneration hy_v4_flash", 64, None, None),
+            ([12, 10, 10], true)
         );
     }
 }

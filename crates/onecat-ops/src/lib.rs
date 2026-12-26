@@ -10,6 +10,9 @@ pub mod attention;
 pub mod av_vae;
 pub mod comm;
 pub mod host;
+pub mod hy41_host_kv;
+pub mod hy41_indexer;
+pub mod ihc_engram;
 pub mod linear;
 pub mod lm_head;
 pub mod mem;
@@ -67,17 +70,27 @@ pub use onecat_sys::ffi::{
     OnecatDcpMqaKvWriteDesc, OnecatDcpPagedLseDesc, OnecatDcpSlotMapDesc,
     OnecatDcpTokenSparseMqaDesc, OnecatDecodeRingAdvanceDesc, OnecatDenseLinearExDesc,
     OnecatDequantNvfp4Desc, OnecatDequantWna16Desc, OnecatDsaIndexerPrepDesc, OnecatDtype,
+    OnecatEngramInjectDesc,
     OnecatGdnSplitDesc, OnecatGdnStepDesc, OnecatGdnVerify3In1Desc, OnecatGdpStepDesc,
     OnecatGemmBf16Desc, OnecatGemmFp8Desc, OnecatGemmFp16Desc, OnecatGemmFp16HmmaDesc,
     OnecatGemmFp16M8PackedDesc, OnecatGemmFp16MultiDesc, OnecatGemmGgufDesc,
     OnecatGemmInt8Qpn8Desc, OnecatGemmNvfp4Desc, OnecatGemmWna16Desc, OnecatGgmlType,
+    OnecatHq8GemmDesc,
     OnecatHc1HopDesc, OnecatHcCollapseExpandDesc, OnecatHcCombineDesc, OnecatHcMixesDesc,
     OnecatHcNormDesc, OnecatHcPack1HopDesc, OnecatHcPeerReduceDesc, OnecatHcPeerUpMixDesc,
+    OnecatHy41AttnSegAccumDesc, OnecatHy41AttnSegFinalizeDesc, OnecatHy41DflyUnionDesc,
+    OnecatHy41IndexerPoolDesc, OnecatHy41IndexerScoreDesc,
+    OnecatHy41IndexerScoreFusedDesc, OnecatHy41IndexerSelectDesc,
+    OnecatHy41HostKvDesc, OnecatHy41KvGatherDesc, OnecatHy41KvGatherSparseDesc,
+    OnecatHy41KvScatterDesc, OnecatHy41MlaPrefillSegDesc, OnecatIhcHeadDesc,
+    OnecatIhcPostDesc,
+    OnecatIhcPreDesc,
     OnecatHcTransitionDesc, OnecatKvBlockTransferDesc, OnecatKvClipNormWriteDesc, OnecatKvCodec,
     OnecatLayerNormDesc, OnecatLmHeadQpnDesc, OnecatLocalTopkDesc, OnecatLogitSoftcapDesc,
     OnecatLoopControllerDesc, OnecatLoraBgmvDesc, OnecatMgvNormDesc, OnecatMlaAttnDesc,
     OnecatMlaDcpCombineDesc, OnecatMlaDcpInt8AttnDesc, OnecatMlaIndexInt8Desc,
     OnecatMlaIndexPartialDesc, OnecatMlaIndexerDesc, OnecatMlaPrepDesc, OnecatMlaRingCommitDesc,
+    OnecatMlaSinkAttnDesc, OnecatMlaSinkAttnPrefillDesc,
     OnecatMlaRingPrepDesc, OnecatMlaTopkCausalDesc, OnecatMlaTopkLocalDesc, OnecatMlaTopkMergeDesc,
     OnecatMoeActivation, OnecatMoeDenseDesc, OnecatMoeDenseSoftcapDesc, OnecatMoeFusedDesc,
     OnecatMoeGgufDesc, OnecatMoeMxfp4ForwardDesc, OnecatMoeMxfp4LatentDesc,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 // Copyright (c) 2025-2026 1CatAI and contributors
+// onecat-loc-exempt: cohesive Hy4.1-flash DFly2.1 drafter state machine, target verify and MTP sync
 // 1Cat-vLLM 2.3.0 — Multimodal image/video extraction, bounded async decode pool,
 // SSRF-pinned streaming HTTP fetch, FNV-1a content hashing, smart-resize token budgeting,
 // and 3D M-RoPE prompt expansion (0 unsafe).
@@ -651,7 +652,14 @@ where
             entry.token_offset += prompt_tokens.len();
             prompt_tokens.extend_from_slice(&picture.tokens);
             if meta.image_token_id != onecat_vision::INKLING2_IMAGE_TOKEN_ID {
-                media_spans.push((entry.token_offset, picture.grid_thw));
+                // Hy4.1-flash lays out each merged row with one extra newline cell, so the
+                // 3D MRoPE span covers `rows * (cols + 1)` tokens although `grid_thw` (the
+                // vision-encoder patch grid) is `[1, rows, cols]`.
+                let mut span_grid = picture.grid_thw;
+                if meta.arch == onecat_vision::VisionArch::HyV41 {
+                    span_grid[2] += 1;
+                }
+                media_spans.push((entry.token_offset, span_grid));
             }
             vision_images.push(entry);
         }

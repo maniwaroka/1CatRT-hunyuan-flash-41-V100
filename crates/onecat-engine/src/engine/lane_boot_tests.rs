@@ -47,6 +47,8 @@ fn dummy_step(num_seqs: i32, is_pure_decode: bool) -> ScheduledWork {
         state_l2_promote_ops: Vec::new(),
         ngram_prefix_seeds: Vec::new(),
         penalty_csr: None,
+        l3_loads: Vec::new(),
+        l3_saves: Vec::new(),
     })
 }
 

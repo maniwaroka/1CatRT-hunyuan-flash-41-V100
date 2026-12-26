@@ -1,0 +1,53 @@
+{
+ "device": "cuda:0 V100",
+ "torch": "2.10.0+cu128",
+ "bf16_matmul_ok": true,
+ "texts": [
+  {
+   "ppl_bf16": 12.066010475158691,
+   "ppl_quant": 13.070219993591309,
+   "kl_mean": 0.05409274995326996,
+   "top1_agree": 0.9387755393981934,
+   "text": 0,
+   "tokens": 49,
+   "secs": 1291.9
+  },
+  {
+   "ppl_bf16": 17.351205825805664,
+   "ppl_quant": 17.997962951660156,
+   "kl_mean": 0.026410188525915146,
+   "top1_agree": 0.8846153616905212,
+   "text": 1,
+   "tokens": 26,
+   "secs": 267.7
+  },
+  {
+   "ppl_bf16": 104.52751159667969,
+   "ppl_quant": 110.07305145263672,
+   "kl_mean": 0.14332154393196106,
+   "top1_agree": 0.7954545617103577,
+   "text": 2,
+   "tokens": 44,
+   "secs": 304.9
+  },
+  {
+   "ppl_bf16": 226.69606018066406,
+   "ppl_quant": 239.3064727783203,
+   "kl_mean": 0.18473856151103973,
+   "top1_agree": 0.7400000095367432,
+   "text": 3,
+   "tokens": 50,
+   "secs": 350.5
+  }
+ ],
+ "aggregate": {
+  "ppl_bf16": 90.16019701957703,
+  "ppl_quant": 95.11192679405212,
+  "kl_mean": 0.10214076098054647,
+  "top1_agree": 0.8397113680839539
+ },
+ "secs": 2220.7,
+ "created": "2026-12-24T18:12:16+0000",
+ "protocol": "Teacher-forced next-token evaluation on 4 short texts (26-50 tokens) with the layer-streamed BF16 reference; PPL/KL/top-1.",
+ "caveat": "Tiny sanity probe, not a benchmark; absolute PPL depends strongly on the short text set. No chat-template evaluation."
+}

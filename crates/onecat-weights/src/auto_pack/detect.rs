@@ -15,6 +15,7 @@ use crate::pack_dsv41::{
     DsparkPackOptions, Dsv41PackOptions, pack_deepseek_v41_dspark, pack_deepseek_v41_stage,
 };
 use crate::pack_gemma4::{Gemma4PackOptions, pack_gemma4_to_onecw};
+use crate::pack_hy41::{Hy41PackOptions, is_hy41_hybrid_value, pack_hy41_hybrid_to_onecw};
 use crate::pack_inkling2::{Inkling2PackOptions, pack_inkling2_to_onecw};
 use crate::pack_mistral5::{Mistral5PackOptions, is_mistral5_params_json, pack_mistral5_to_onecw};
 use crate::pack_muse_glimmer::{MuseGlimmerPackOptions, pack_muse_glimmer_to_onecw};
@@ -304,6 +305,32 @@ pub(super) fn dispatch_specialized_family(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_ascii_lowercase();
+    if is_hy41_hybrid_value(&root) {
+        if opts.pp_size != 1 {
+            bail!("Hy4.1-flash packer requires pp_size=1 (got {})", opts.pp_size);
+        }
+        if opts.dflash2_dir.is_some() || opts.dspark_dir.is_some() || opts.embed_from.is_some() {
+            bail!(
+                "Hy4.1-flash hybrid packer does not accept --dflash2-dir/--dspark-dir/--embed-from overlays (the hybrid pack already contains DFly weights, omitted from the M1 text-only arena)"
+            );
+        }
+        let hy_opts = Hy41PackOptions {
+            dedup_replicated: opts.dedup_replicated,
+            prepack_qpn2: opts.prepack_qpn2,
+            dense_mode: opts.hy41_dense_mode,
+            // Pack the 441 `vit.*` tensors (933 MB BF16 -> FP16 replicated) unless
+            // `ONECAT_VISION=0` asks for a text-only arena.
+            include_vision: crate::loader_vision::vision_switched_on(),
+            include_dfly: opts.include_dfly,
+            ..Hy41PackOptions::default()
+        };
+        return Ok(Some(pack_hy41_hybrid_to_onecw(
+            cfg_dir,
+            out_dir,
+            opts.tp_size,
+            &hy_opts,
+        )?));
+    }
     if arch.contains("mistral5")
         || mt.contains("mistral5")
         || arch.contains("nemochonk")
