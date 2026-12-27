@@ -65,7 +65,9 @@ Hy4.1-flash is a hybrid-attention MoE model with a custom compressed attention i
    persisted in a single protected L3 slot recorded in `l3-cache/shared_prefix.bin` (survives
    restart), and automatically replaces/evicts the old protected entry when the shared prefix
    changes. Active L3 restore entries are disk-pinned until their restore step commits/aborts
-   so same-step save reservations cannot evict them.
+   so same-step save reservations cannot evict them. Admission prefers a deeper L3 candidate
+   over a shallower L2 state boundary, and warm large prompts with short uncached tails skip
+   ordinary Endpoint L3 exports on the first-token critical path (shared candidates persist).
 
 ## 4. Host-KV and precision
 

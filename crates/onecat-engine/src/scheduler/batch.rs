@@ -13,6 +13,13 @@ use super::{
     ContinuousScheduler, ScheduledSeqMeta, ScheduledStep, pack_block_tables, vision_prefix,
 };
 
+/// Warm prompts whose uncached tail is shorter than this skip ordinary L3 endpoint exports
+/// on the first-token critical path (shared-prefix candidate checkpoints are always saved).
+const L3_SAVE_MIN_UNCACHED_TAIL: usize = 4096;
+/// Small prompts keep their normal endpoint persistence (entries are tiny); the deferral only
+/// targets large entries whose multi-hundred-MB synchronous export would delay first-token.
+const L3_SAVE_SKIP_MIN_PROMPT_TOKENS: usize = 8192;
+
 impl ContinuousScheduler {
     pub(super) fn build_prefill_step(&mut self, budget: usize) -> Option<ScheduledStep> {
         let mut next_tokens = Vec::new();
@@ -266,11 +273,26 @@ impl ContinuousScheduler {
                 self.maybe_plan_gdn_save(idx, end, &mut save_gdn_copies, &mut pending_gdn_saves);
                 let bt = self.kv_pool.block_table(seq_id).unwrap_or(&[]).to_vec();
                 if self.l3_cfg.is_some() {
+                    let seq_ref = &self.running[idx];
+                    let cold_start =
+                        seq_ref.initial_uncached_tokens >= seq_ref.req.prompt_tokens.len();
+                    let allow_regular_save = cold_start
+                        || seq_ref.initial_uncached_tokens >= L3_SAVE_MIN_UNCACHED_TAIL
+                        || seq_ref.req.prompt_tokens.len() < L3_SAVE_SKIP_MIN_PROMPT_TOKENS;
                     let new_saves: Vec<(u64, usize, i32, u64, onecat_kv::CheckpointTier)> =
                         pending_gdn_saves[l3_pending_before..].to_vec();
                     for (sid, token_count, dst_slot, hash, tier) in new_saves {
-                        if sid == seq_id
-                            && tier == onecat_kv::CheckpointTier::Endpoint
+                        if sid != seq_id || tier != onecat_kv::CheckpointTier::Endpoint {
+                            continue;
+                        }
+                        // Persist a newly observed shared-prefix boundary even on a warm
+                        // request, but do not add 1.3 GB synchronous endpoint exports to the
+                        // user-visible first-token latency for a short uncached tail.
+                        let shared_candidate = self
+                            .l3_disk
+                            .as_ref()
+                            .is_some_and(|disk| disk.is_shared_save_candidate(hash));
+                        if (allow_regular_save || shared_candidate)
                             && let Some(plan) =
                                 self.plan_l3_save(hash, token_count, dst_slot, &bt)
                         {

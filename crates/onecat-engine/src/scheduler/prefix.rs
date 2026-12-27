@@ -820,8 +820,37 @@ impl ContinuousScheduler {
             };
 
             let l2_gdn_hit = self.host_state_boundary(&l2_peek);
+            // Compare the longest index-only L3 persistent candidate with the best L2 state
+            // boundary before restoring L2. A shorter L2 host hit must not shadow a deeper
+            // protected shared-prefix checkpoint (e.g. L2 periodic 24,576 vs L3 shared 25,728).
+            let l3_candidate_blocks = if self.l3_disk.is_some() {
+                let keys = self.with_admission_keys(prompt_tokens, images, tenant, |k| k.to_vec());
+                if keys.is_empty() {
+                    0
+                } else {
+                    self.l3_disk
+                        .as_ref()
+                        .and_then(|d| d.lookup_candidate(&keys, keys.len()))
+                        .map_or(0, |(b, _)| b)
+                }
+            } else {
+                0
+            };
+            let l1_resident = l2_peek
+                .hashes
+                .get(..l2_peek.l1_blocks)
+                .unwrap_or(&l2_peek.hashes);
+            let l2_state_blocks = self
+                .l2_state_cache
+                .as_ref()
+                .and_then(|st| st.lookup_longest_prefix(l1_resident, bs))
+                .map_or(0, |(b, _, _)| b);
+            let l2_best_blocks = l2_gdn_hit.map_or(0, |(b, _)| b).max(l2_state_blocks);
+            let prefer_l3_over_l2 = l3_candidate_blocks > l2_best_blocks;
             let mut l2_attempted = false;
-            if let Some((l2_total_blocks, boundary_hash)) = l2_gdn_hit {
+            if !prefer_l3_over_l2
+                && let Some((l2_total_blocks, boundary_hash)) = l2_gdn_hit
+            {
                 // Which tier holds the state: HiCache restores it with the KV blocks, the state
                 // tier promotes it beside them.
                 let with_kv = self
@@ -941,7 +970,9 @@ impl ContinuousScheduler {
                 .as_ref()
                 .and_then(|st| st.lookup_longest_prefix(resident, bs))
                 .filter(|&(mb, _, _)| mb > l1_matched_blocks);
-            if let Some((l2_blocks, l2_hash, l2_entry)) = l2_state_hit {
+            if !prefer_l3_over_l2
+                && let Some((l2_blocks, l2_hash, l2_entry)) = l2_state_hit
+            {
                 if let Some(ref mut l2_st) = self.l2_state_cache {
                     l2_st.set_protected_hash(Some(l2_hash));
                 }

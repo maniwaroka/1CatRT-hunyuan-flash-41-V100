@@ -141,6 +141,12 @@ are excluded). The boundary checkpoint is persisted in L3 and protected from LRU
 - L1 Endpoint eviction prefers non-fork snapshots (`is_fork` split checkpoints are retained).
 - Promoting a new shared prefix (e.g., when tools/system prompt changes) removes the previous
   protected L3 entry and its on-disk directory and rewrites the manifest automatically.
+- Admission compares the longest L3 candidate with L2/L1 state boundaries and uses the deeper
+  shared-prefix checkpoint when available. Warm large prompts with a short uncached tail skip
+  ordinary Endpoint L3 exports on the first-token critical path (shared-prefix candidates are
+  always saved). With an exact 27,145-token DSH new-session prompt, the promoted shared
+  25,728-token prefix gives 0.79 s warm TTFT and 2.59 s on the first request after restart
+  (L3 SSD hit); the first-ever cold 27K prompt still costs ~20 s of full prefill.
 - Measured: 29.5K-token DSH first message (115 tools, 25,712-token shared prefix) went from
   16–28 s cold TTFT to **3.91–4.05 s** warm and **6.11–6.15 s** on first request after restart
   (L3 SSD restore of 25,712 tokens); the 33.3K-token image variant is **13.31 s** and no longer

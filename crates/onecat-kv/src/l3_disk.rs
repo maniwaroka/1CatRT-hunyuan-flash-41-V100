@@ -518,6 +518,15 @@ impl L3DiskCache {
         self.shared_protected
     }
 
+    /// True when `hash` was observed as a true multi-tail shared-prefix boundary (or is the
+    /// currently protected shared prefix). Warm requests with a short uncached tail may skip
+    /// ordinary L3 endpoint writes on the first-token critical path, but always persist these.
+    pub fn is_shared_save_candidate(&self, hash: u64) -> bool {
+        self.shared_protected == Some(hash)
+            || self.pending_shared.contains(&hash)
+            || self.shared_branch_seen.contains_key(&hash)
+    }
+
     /// Records a multi-tail shared-prefix branch boundary. The first entry that is already
     /// committed is promoted immediately; otherwise promotion happens when its checkpoint is
     /// committed. Promoting a different prefix automatically evicts the previous protected

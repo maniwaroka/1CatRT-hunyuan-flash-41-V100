@@ -358,6 +358,7 @@ fn shared_prefix_entry_is_protected_replaced_and_restored() {
     assert!(add_entry(&mut cache, tmp.path(), 0xA1, 2, 8));
     // One observation is not enough: a boundary must be seen shared multiple times.
     assert!(!cache.note_shared_branch(0xA1));
+    assert!(cache.is_shared_save_candidate(0xA1));
     assert!(cache.note_shared_branch(0xA1));
     assert_eq!(cache.shared_protected_hash(), Some(0xA1));
     assert!(add_entry(&mut cache, tmp.path(), 0xB2, 2, 8));
