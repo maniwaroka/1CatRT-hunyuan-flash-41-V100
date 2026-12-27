@@ -130,9 +130,14 @@ from the RadixTree at admission (`detect_shared_branch_boundaries`; divergence i
 edge, a node with ≥2 children, or a new child beside existing children; linear leaf continuations
 are excluded). The boundary checkpoint is persisted in L3 and protected from LRU eviction:
 
-- L3 keeps one protected shared-prefix entry, pinned in index and recorded in
-  `l3-cache/shared_prefix.bin` (magic `HY41SP01` + u64 LE hash), loaded and pinned on restart
-  before capacity enforcement.
+- L3 keeps one protected shared-prefix entry for the root-most multi-tail branch boundary
+  after it is observed at least twice (avoiding one-off/per-turn checkpoint churn), pinned in
+  index and recorded in `l3-cache/shared_prefix.bin` (magic `HY41SP01` + u64 LE hash), loaded
+  and pinned on restart before capacity enforcement.
+- Active L3 restore entries are pinned from admission until their restore step commits/aborts,
+  so same-step save reservations cannot LRU-evict the files the workers are about to read even
+  under tight L3 budgets. A replaced protected entry still pinned is demoted/delayed and deleted
+  on its last unpin.
 - L1 Endpoint eviction prefers non-fork snapshots (`is_fork` split checkpoints are retained).
 - Promoting a new shared prefix (e.g., when tools/system prompt changes) removes the previous
   protected L3 entry and its on-disk directory and rewrites the manifest automatically.

@@ -61,9 +61,11 @@ Hy4.1-flash is a hybrid-attention MoE model with a custom compressed attention i
    LRU eviction, atomic tmp/rename; TP4 dedup writes one shared KV+state file per entry
    (identical across ranks). FP16/FP8/HQ8 page formats are fingerprinted separately.
    A true multi-tail shared-prefix boundary (e.g. reused system/tool prompt) is detected at
-   admission from the RadixTree, persisted in a single protected L3 slot recorded in
-   `l3-cache/shared_prefix.bin` (survives restart), and automatically replaces/evicts the old
-   protected entry when the shared prefix changes.
+   admission from the RadixTree (root-most boundary, promoted after repeated observations),
+   persisted in a single protected L3 slot recorded in `l3-cache/shared_prefix.bin` (survives
+   restart), and automatically replaces/evicts the old protected entry when the shared prefix
+   changes. Active L3 restore entries are disk-pinned until their restore step commits/aborts
+   so same-step save reservations cannot evict them.
 
 ## 4. Host-KV and precision
 

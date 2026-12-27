@@ -277,6 +277,9 @@ impl ContinuousScheduler {
         if !scheduled.l3_saves.is_empty() {
             self.abort_l3_saves(&scheduled.l3_saves);
         }
+        if !scheduled.l3_loads.is_empty() {
+            self.release_l3_load_pins(&scheduled.l3_loads);
+        }
         if !scheduled.hicache_prefetch_ops.is_empty() {
             self.kv_pool
                 .unpin_hicache_prefetch_ops(&scheduled.hicache_prefetch_ops);
@@ -520,6 +523,9 @@ impl ContinuousScheduler {
     ) -> (StepCommitStats, Vec<DeferredToken>) {
         if !scheduled.l3_saves.is_empty() {
             self.commit_l3_saves(&scheduled.l3_saves);
+        }
+        if !scheduled.l3_loads.is_empty() {
+            self.release_l3_load_pins(&scheduled.l3_loads);
         }
         let mut stats = StepCommitStats::default();
         let mut finished_ids = Vec::new();

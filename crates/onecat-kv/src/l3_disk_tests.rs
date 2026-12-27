@@ -356,6 +356,8 @@ fn shared_prefix_entry_is_protected_replaced_and_restored() {
     let c = cfg(tmp.path(), cap);
     let mut cache = L3DiskCache::open(c.clone()).unwrap();
     assert!(add_entry(&mut cache, tmp.path(), 0xA1, 2, 8));
+    // One observation is not enough: a boundary must be seen shared multiple times.
+    assert!(!cache.note_shared_branch(0xA1));
     assert!(cache.note_shared_branch(0xA1));
     assert_eq!(cache.shared_protected_hash(), Some(0xA1));
     assert!(add_entry(&mut cache, tmp.path(), 0xB2, 2, 8));
@@ -368,6 +370,7 @@ fn shared_prefix_entry_is_protected_replaced_and_restored() {
 
     // A shared boundary observed before its checkpoint commits becomes protected on commit
     // and automatically evicts the previous shared prefix entry.
+    assert!(!cache.note_shared_branch(0xE5));
     assert!(!cache.note_shared_branch(0xE5));
     assert!(add_entry(&mut cache, tmp.path(), 0xE5, 2, 8));
     assert!(cache.contains(0xE5));
@@ -390,6 +393,7 @@ fn shared_prefix_entry_is_protected_replaced_and_restored() {
     assert!(cache2.contains(0xF6));
 
     // Shared prefix changed: promoting an existing entry replaces + removes the old one.
+    assert!(!cache2.note_shared_branch(0xF6));
     assert!(cache2.note_shared_branch(0xF6));
     assert_eq!(cache2.shared_protected_hash(), Some(0xF6));
     assert!(!cache2.contains(0xE5));
@@ -399,6 +403,31 @@ fn shared_prefix_entry_is_protected_replaced_and_restored() {
     let cache3 = L3DiskCache::open(c).unwrap();
     assert!(cache3.contains(0xF6));
     assert_eq!(cache3.shared_protected_hash(), Some(0xF6));
+}
+
+#[test]
+fn replacing_protected_entry_defers_removal_while_old_is_pinned() {
+    let tmp = TempRoot::new("shared_pin");
+    let cap = entry_size(2, 8) * 3;
+    let c = cfg(tmp.path(), cap);
+    let mut cache = L3DiskCache::open(c).unwrap();
+    assert!(add_entry(&mut cache, tmp.path(), 0x11, 2, 8));
+    assert!(!cache.note_shared_branch(0x11));
+    assert!(cache.note_shared_branch(0x11));
+    assert_eq!(cache.shared_protected_hash(), Some(0x11));
+    assert!(cache.pin(0x11));
+    assert!(add_entry(&mut cache, tmp.path(), 0x22, 2, 8));
+    assert!(!cache.note_shared_branch(0x22));
+    assert!(cache.note_shared_branch(0x22));
+    assert_eq!(cache.shared_protected_hash(), Some(0x22));
+    // In-flight restore still owns the old directory; do not unlink it under the worker.
+    assert!(cache.contains(0x11));
+    assert!(l3_entry_dir(tmp.path(), 0x11).exists());
+    cache.unpin(0x11);
+    assert!(!cache.contains(0x11));
+    assert!(!l3_entry_dir(tmp.path(), 0x11).exists());
+    assert!(cache.contains(0x22));
+    assert!(cache.used_bytes() <= cap);
 }
 
 #[test]

@@ -119,6 +119,9 @@ struct EntrySlot {
 }
 
 const SHARED_PREFIX_MAGIC: &[u8; 8] = b"HY41SP01";
+/// A multi-tail branch must be observed on at least two admissions before it is
+/// promoted to the protected shared-prefix slot (avoids one-off fork churn).
+const SHARED_PREFIX_MIN_OBSERVATIONS: u32 = 2;
 
 fn shared_prefix_path(root: &Path) -> PathBuf {
     root.join("shared_prefix.bin")
@@ -154,6 +157,11 @@ pub struct L3DiskCache {
     shared_protected: Option<u64>,
     /// Multi-tail shared-prefix hashes seen before their checkpoint is committed to L3.
     pending_shared: HashSet<u64>,
+    /// Observation counts for repeated shared-branch boundaries.
+    shared_branch_seen: HashMap<u64, u32>,
+    /// Old protected entries that were pinned by an in-flight L3 load when replaced;
+    /// they are removed automatically once their last pin drops.
+    deferred_shared_evict: HashSet<u64>,
     metrics: L3PrefixMetrics,
 }
 
@@ -184,6 +192,8 @@ impl L3DiskCache {
             pending: HashMap::new(),
             shared_protected: None,
             pending_shared: HashSet::new(),
+            shared_branch_seen: HashMap::new(),
+            deferred_shared_evict: HashSet::new(),
             metrics: L3PrefixMetrics::default(),
         };
         let mut found: Vec<L3EntryMeta> = Vec::new();
@@ -393,8 +403,14 @@ impl L3DiskCache {
     }
 
     pub fn unpin(&mut self, hash: u64) {
+        let mut remove = false;
         if let Some(s) = self.entries.get_mut(&hash) {
             s.pinned = s.pinned.saturating_sub(1);
+            remove = s.pinned == 0 && self.deferred_shared_evict.contains(&hash);
+        }
+        if remove {
+            self.metrics.evictions = self.metrics.evictions.saturating_add(1);
+            self.remove_entry(hash);
         }
     }
 
@@ -484,6 +500,7 @@ impl L3DiskCache {
     /// Removes an entry and its directory.
     pub fn remove_entry(&mut self, hash: u64) {
         let was_shared = self.shared_protected == Some(hash);
+        self.deferred_shared_evict.remove(&hash);
         if let Some(slot) = self.entries.remove(&hash) {
             self.lru.remove(&slot.meta.lru_tick);
             self.used_bytes = self.used_bytes.saturating_sub(slot.meta.total_bytes());
@@ -507,6 +524,16 @@ impl L3DiskCache {
     /// shared-prefix entry from the index and disk (and updates the restart manifest).
     pub fn note_shared_branch(&mut self, hash: u64) -> bool {
         if hash == 0 {
+            return false;
+        }
+        let count = self.shared_branch_seen.entry(hash).or_insert(0);
+        *count = count.saturating_add(1);
+        let observations = *count;
+        if self.shared_branch_seen.len() > 256 {
+            self.shared_branch_seen
+                .retain(|&h, &mut c| c >= SHARED_PREFIX_MIN_OBSERVATIONS || h == hash);
+        }
+        if observations < SHARED_PREFIX_MIN_OBSERVATIONS {
             return false;
         }
         if self.entries.contains_key(&hash) {
@@ -537,13 +564,22 @@ impl L3DiskCache {
         }
         if let Some(old_hash) = old
             && old_hash != hash
-            && let Some(old_slot) = self.entries.remove(&old_hash)
         {
-            self.lru.remove(&old_slot.meta.lru_tick);
-            self.used_bytes = self.used_bytes.saturating_sub(old_slot.meta.total_bytes());
-            let _ = fs::remove_dir_all(l3_entry_dir(&self.cfg.root, old_hash));
-            if count_eviction {
-                self.metrics.evictions = self.metrics.evictions.saturating_add(1);
+            let old_pinned = self.entries.get(&old_hash).is_some_and(|s| s.pinned > 0);
+            if old_pinned {
+                // An in-flight L3 load still needs the old file; demote it now and delete it
+                // as soon as the last pin drops (never remove read-only data under the worker).
+                if let Some(slot) = self.entries.get_mut(&old_hash) {
+                    slot.shared_protected = false;
+                }
+                self.deferred_shared_evict.insert(old_hash);
+            } else if let Some(old_slot) = self.entries.remove(&old_hash) {
+                self.lru.remove(&old_slot.meta.lru_tick);
+                self.used_bytes = self.used_bytes.saturating_sub(old_slot.meta.total_bytes());
+                let _ = fs::remove_dir_all(l3_entry_dir(&self.cfg.root, old_hash));
+                if count_eviction {
+                    self.metrics.evictions = self.metrics.evictions.saturating_add(1);
+                }
             }
         }
         self.touch(hash);

@@ -227,6 +227,14 @@ impl ContinuousScheduler {
                                         state_shared: resolved.meta.state_shared,
                                         blocks: load_blocks,
                                     };
+                                    // Pin the disk entry until the rank workers finish this
+                                    // restore step: a same-step L3 save reservation must not
+                                    // evict the files while execute_l3_loads is about to read
+                                    // them (LRU would otherwise delete the hit entry under a
+                                    // tight L3 budget).
+                                    if let Some(ref mut disk) = self.l3_disk {
+                                        disk.pin(l3_hash);
+                                    }
                                     return Some(AdmittedPrefixPlan {
                                         cached_tokens: m.cached_tokens,
                                         needs_gdn_reset: false,

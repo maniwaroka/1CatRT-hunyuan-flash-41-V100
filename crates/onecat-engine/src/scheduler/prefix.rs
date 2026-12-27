@@ -322,6 +322,15 @@ impl ContinuousScheduler {
         }
     }
 
+    /// Releases L3-disk pins held for in-flight restore plans after the step finishes/aborts.
+    pub(super) fn release_l3_load_pins(&mut self, loads: &[onecat_kv::L3LoadPlan]) {
+        if let Some(ref mut disk) = self.l3_disk {
+            for load in loads {
+                disk.unpin(load.hash);
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn register_kv_prefix_with_l2_atomic<F>(
         &mut self,
@@ -767,7 +776,9 @@ impl ContinuousScheduler {
             // tool-schema prompt reused across conversations) in L3. A changed shared prefix
             // replaces and evicts the previous protected entry.
             let shared_branch = self.detect_shared_prefix_boundaries(prompt_tokens, images, tenant);
-            if let Some(&boundary) = shared_branch.last()
+            // Use the root-most multi-tail branch (the broadly shared static prefix). Deeper
+            // branches are more specific and would churn the protected slot across turns.
+            if let Some(&boundary) = shared_branch.first()
                 && boundary > 0
             {
                 let blocks = boundary / bs;
