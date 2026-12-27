@@ -7,7 +7,7 @@
 // eviction, staged writes (`.tmp-<hash>` -> coordinator commit/rename), streaming validation of
 // every payload byte before an admission hit, and restart recovery from `entries/*/meta`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -114,6 +114,22 @@ pub struct L3PrefixMetrics {
 struct EntrySlot {
     meta: L3EntryMeta,
     pinned: u32,
+    /// One persistent shared-prefix checkpoint is protected from LRU eviction.
+    shared_protected: bool,
+}
+
+const SHARED_PREFIX_MAGIC: &[u8; 8] = b"HY41SP01";
+
+fn shared_prefix_path(root: &Path) -> PathBuf {
+    root.join("shared_prefix.bin")
+}
+
+fn read_shared_prefix(root: &Path) -> Option<u64> {
+    let bytes = fs::read(shared_prefix_path(root)).ok()?;
+    if bytes.len() != 16 || &bytes[..8] != SHARED_PREFIX_MAGIC {
+        return None;
+    }
+    Some(u64::from_le_bytes(bytes[8..16].try_into().ok()?))
 }
 
 #[derive(Debug, Clone)]
@@ -133,6 +149,11 @@ pub struct L3DiskCache {
     tick: u64,
     used_bytes: u64,
     pending: HashMap<u64, PendingWrite>,
+    /// Hash of the persistent shared-prefix checkpoint (if any); persisted in
+    /// `shared_prefix.bin` so it survives restart and is replaced when the shared prefix changes.
+    shared_protected: Option<u64>,
+    /// Multi-tail shared-prefix hashes seen before their checkpoint is committed to L3.
+    pending_shared: HashSet<u64>,
     metrics: L3PrefixMetrics,
 }
 
@@ -161,6 +182,8 @@ impl L3DiskCache {
             tick: 0,
             used_bytes: 0,
             pending: HashMap::new(),
+            shared_protected: None,
+            pending_shared: HashSet::new(),
             metrics: L3PrefixMetrics::default(),
         };
         let mut found: Vec<L3EntryMeta> = Vec::new();
@@ -199,8 +222,23 @@ impl L3DiskCache {
             meta.lru_tick = tick;
             let hash = meta.hash;
             cache.used_bytes = cache.used_bytes.saturating_add(meta.total_bytes());
-            cache.entries.insert(hash, EntrySlot { meta, pinned: 0 });
+            cache.entries.insert(
+                hash,
+                EntrySlot {
+                    meta,
+                    pinned: 0,
+                    shared_protected: false,
+                },
+            );
             cache.lru.insert(tick, hash);
+        }
+        if let Some(hash) = read_shared_prefix(&cache.cfg.root) {
+            if let Some(slot) = cache.entries.get_mut(&hash) {
+                slot.shared_protected = true;
+                cache.shared_protected = Some(hash);
+            } else {
+                let _ = fs::remove_file(shared_prefix_path(&cache.cfg.root));
+            }
         }
         cache.enforce_cap();
         cache.persist_index();
@@ -445,11 +483,87 @@ impl L3DiskCache {
 
     /// Removes an entry and its directory.
     pub fn remove_entry(&mut self, hash: u64) {
+        let was_shared = self.shared_protected == Some(hash);
         if let Some(slot) = self.entries.remove(&hash) {
             self.lru.remove(&slot.meta.lru_tick);
             self.used_bytes = self.used_bytes.saturating_sub(slot.meta.total_bytes());
             let _ = fs::remove_dir_all(l3_entry_dir(&self.cfg.root, hash));
             self.persist_index();
+        }
+        if was_shared {
+            self.shared_protected = None;
+            self.persist_shared_prefix();
+        }
+    }
+
+    /// Hash of the persistent shared-prefix checkpoint currently protected from LRU eviction.
+    pub fn shared_protected_hash(&self) -> Option<u64> {
+        self.shared_protected
+    }
+
+    /// Records a multi-tail shared-prefix branch boundary. The first entry that is already
+    /// committed is promoted immediately; otherwise promotion happens when its checkpoint is
+    /// committed. Promoting a different prefix automatically evicts the previous protected
+    /// shared-prefix entry from the index and disk (and updates the restart manifest).
+    pub fn note_shared_branch(&mut self, hash: u64) -> bool {
+        if hash == 0 {
+            return false;
+        }
+        if self.entries.contains_key(&hash) {
+            self.promote_shared_prefix(hash, true);
+            true
+        } else {
+            self.pending_shared.insert(hash);
+            false
+        }
+    }
+
+    fn promote_shared_prefix(&mut self, hash: u64, count_eviction: bool) {
+        if !self.entries.contains_key(&hash) {
+            self.pending_shared.insert(hash);
+            return;
+        }
+        if self.shared_protected == Some(hash) {
+            if let Some(slot) = self.entries.get_mut(&hash) {
+                slot.shared_protected = true;
+            }
+            self.touch(hash);
+            self.persist_shared_prefix();
+            return;
+        }
+        let old = self.shared_protected.replace(hash);
+        if let Some(slot) = self.entries.get_mut(&hash) {
+            slot.shared_protected = true;
+        }
+        if let Some(old_hash) = old
+            && old_hash != hash
+            && let Some(old_slot) = self.entries.remove(&old_hash)
+        {
+            self.lru.remove(&old_slot.meta.lru_tick);
+            self.used_bytes = self.used_bytes.saturating_sub(old_slot.meta.total_bytes());
+            let _ = fs::remove_dir_all(l3_entry_dir(&self.cfg.root, old_hash));
+            if count_eviction {
+                self.metrics.evictions = self.metrics.evictions.saturating_add(1);
+            }
+        }
+        self.touch(hash);
+        self.persist_shared_prefix();
+    }
+
+    fn persist_shared_prefix(&self) {
+        let dst = shared_prefix_path(&self.cfg.root);
+        if let Some(hash) = self.shared_protected {
+            let mut buf = [0u8; 16];
+            buf[..8].copy_from_slice(SHARED_PREFIX_MAGIC);
+            buf[8..].copy_from_slice(&hash.to_le_bytes());
+            let tmp = self.cfg.root.join("shared_prefix.tmp");
+            if let Ok(mut f) = File::create(&tmp)
+                && f.write_all(&buf).is_ok()
+            {
+                let _ = fs::rename(&tmp, &dst);
+            }
+        } else {
+            let _ = fs::remove_file(&dst);
         }
     }
 
@@ -618,16 +732,22 @@ impl L3DiskCache {
             self.lru.remove(&old.meta.lru_tick);
             self.used_bytes = self.used_bytes.saturating_sub(old.meta.total_bytes());
         }
+        let pending_shared = self.pending_shared.remove(&hash);
+        let keep_protected = pending_shared || self.shared_protected == Some(hash);
         self.entries.insert(
             hash,
             EntrySlot {
                 meta: meta.clone(),
                 pinned: 0,
+                shared_protected: keep_protected,
             },
         );
         self.lru.insert(tick, hash);
         self.metrics.writes = self.metrics.writes.saturating_add(1);
         self.metrics.write_bytes = self.metrics.write_bytes.saturating_add(actual);
+        if pending_shared {
+            self.promote_shared_prefix(hash, true);
+        }
         self.persist_index();
         Some(meta)
     }
@@ -659,7 +779,9 @@ impl L3DiskCache {
                 }
                 self.entries
                     .get(&hash)
-                    .filter(|s| s.pinned == 0 && !self.pending.contains_key(&hash))
+                    .filter(|s| {
+                        s.pinned == 0 && !s.shared_protected && !self.pending.contains_key(&hash)
+                    })
                     .map(|_| (tick, hash))
             });
             let Some((tick, hash)) = victim else {
@@ -676,9 +798,23 @@ impl L3DiskCache {
 
     fn enforce_cap(&mut self) {
         if !self.evict_for(0) {
-            // Every remaining entry is pinned (not possible right after open) or empty: drop
-            // nothing; open must never exceed the configured cap.
+            // Every remaining entry is pinned/shared-protected (not possible right after open).
+            // First drop unprotected entries; only if a protected entry alone exceeds the cap
+            // (e.g. cap was shrunk after restart) drop it too.
             let hashes: Vec<u64> = self.entries.keys().copied().collect();
+            for &h in &hashes {
+                if self.used_bytes <= self.cfg.max_bytes {
+                    break;
+                }
+                if self
+                    .entries
+                    .get(&h)
+                    .is_some_and(|s| s.pinned > 0 || s.shared_protected)
+                {
+                    continue;
+                }
+                self.remove_entry(h);
+            }
             for h in hashes {
                 if self.used_bytes <= self.cfg.max_bytes {
                     break;

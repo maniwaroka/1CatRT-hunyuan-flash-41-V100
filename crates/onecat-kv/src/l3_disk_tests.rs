@@ -350,6 +350,58 @@ fn lru_eviction_respects_cap_and_pins() {
 }
 
 #[test]
+fn shared_prefix_entry_is_protected_replaced_and_restored() {
+    let tmp = TempRoot::new("shared");
+    let cap = entry_size(2, 8) * 3;
+    let c = cfg(tmp.path(), cap);
+    let mut cache = L3DiskCache::open(c.clone()).unwrap();
+    assert!(add_entry(&mut cache, tmp.path(), 0xA1, 2, 8));
+    assert!(cache.note_shared_branch(0xA1));
+    assert_eq!(cache.shared_protected_hash(), Some(0xA1));
+    assert!(add_entry(&mut cache, tmp.path(), 0xB2, 2, 8));
+    assert!(add_entry(&mut cache, tmp.path(), 0xC3, 2, 8));
+    cache.touch(0xB2);
+    assert!(add_entry(&mut cache, tmp.path(), 0xD4, 2, 8));
+    assert!(cache.contains(0xA1));
+    assert_eq!(cache.entries_len(), 3);
+    assert!(cache.used_bytes() <= cap);
+
+    // A shared boundary observed before its checkpoint commits becomes protected on commit
+    // and automatically evicts the previous shared prefix entry.
+    assert!(!cache.note_shared_branch(0xE5));
+    assert!(add_entry(&mut cache, tmp.path(), 0xE5, 2, 8));
+    assert!(cache.contains(0xE5));
+    assert_eq!(cache.shared_protected_hash(), Some(0xE5));
+    assert!(!cache.contains(0xA1));
+    assert!(!l3_entry_dir(tmp.path(), 0xA1).exists());
+    assert!(cache.used_bytes() <= cap);
+    drop(cache);
+
+    // Protection survives restart via shared_prefix.bin and continued churn.
+    let mut cache2 = L3DiskCache::open(c.clone()).unwrap();
+    assert!(cache2.contains(0xE5));
+    assert_eq!(cache2.shared_protected_hash(), Some(0xE5));
+    for h in [0xF1u64, 0xF2, 0xF3, 0xF4] {
+        let _ = add_entry(&mut cache2, tmp.path(), h, 2, 8);
+        assert!(cache2.contains(0xE5));
+        assert!(cache2.used_bytes() <= cap);
+    }
+    assert!(add_entry(&mut cache2, tmp.path(), 0xF6, 2, 8));
+    assert!(cache2.contains(0xF6));
+
+    // Shared prefix changed: promoting an existing entry replaces + removes the old one.
+    assert!(cache2.note_shared_branch(0xF6));
+    assert_eq!(cache2.shared_protected_hash(), Some(0xF6));
+    assert!(!cache2.contains(0xE5));
+    assert!(!l3_entry_dir(tmp.path(), 0xE5).exists());
+    drop(cache2);
+
+    let cache3 = L3DiskCache::open(c).unwrap();
+    assert!(cache3.contains(0xF6));
+    assert_eq!(cache3.shared_protected_hash(), Some(0xF6));
+}
+
+#[test]
 fn corruption_fails_validation_and_removes_entry() {
     let tmp = TempRoot::new("corrupt");
     let c = cfg(tmp.path(), 1 << 20);

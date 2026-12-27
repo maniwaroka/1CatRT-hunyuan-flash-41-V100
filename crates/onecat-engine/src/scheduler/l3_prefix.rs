@@ -90,13 +90,25 @@ impl ContinuousScheduler {
             return;
         };
         for plan in saves {
+            let before_shared = disk.shared_protected_hash();
             match disk.commit_write(plan.hash) {
-                Some(meta) => tracing::info!(
-                    hash = format!("{:016x}", plan.hash),
-                    tokens = meta.token_count,
-                    bytes = meta.total_bytes(),
-                    "L3 prefix entry committed"
-                ),
+                Some(meta) => {
+                    tracing::info!(
+                        hash = format!("{:016x}", plan.hash),
+                        tokens = meta.token_count,
+                        bytes = meta.total_bytes(),
+                        "L3 prefix entry committed"
+                    );
+                    let after_shared = disk.shared_protected_hash();
+                    if after_shared != before_shared {
+                        tracing::info!(
+                            hash = format!("{:016x}", plan.hash),
+                            before = before_shared.map(|h| format!("{h:016x}")),
+                            after = after_shared.map(|h| format!("{h:016x}")),
+                            "L3 shared prefix persistent cache updated on commit"
+                        );
+                    }
+                }
                 None => tracing::warn!(
                     hash = format!("{:016x}", plan.hash),
                     tokens = plan.token_count,

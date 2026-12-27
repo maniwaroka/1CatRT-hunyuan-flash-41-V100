@@ -121,3 +121,23 @@ onecat bench --model models/hy41-flash/hybrid \
 For a multi-NUMA host, align host allocations with the GPUs' NUMA node using
 `--cpuset-mems` (e.g. the node holding 3 of 4 GPUs) to reduce all-reduce variance. Results
 above used that alignment for both baseline and final.
+
+## Persistent shared-prefix cache (multi-tail branch protection)
+
+New conversations often reuse a large identical prefix (for example, a system prompt + tool
+schemas) while differing tails diverge. The engine detects **true multi-tail branch boundaries**
+from the RadixTree at admission (`detect_shared_branch_boundaries`; divergence inside an existing
+edge, a node with ≥2 children, or a new child beside existing children; linear leaf continuations
+are excluded). The boundary checkpoint is persisted in L3 and protected from LRU eviction:
+
+- L3 keeps one protected shared-prefix entry, pinned in index and recorded in
+  `l3-cache/shared_prefix.bin` (magic `HY41SP01` + u64 LE hash), loaded and pinned on restart
+  before capacity enforcement.
+- L1 Endpoint eviction prefers non-fork snapshots (`is_fork` split checkpoints are retained).
+- Promoting a new shared prefix (e.g., when tools/system prompt changes) removes the previous
+  protected L3 entry and its on-disk directory and rewrites the manifest automatically.
+- Measured: 29.5K-token DSH first message (115 tools, 25,712-token shared prefix) went from
+  16–28 s cold TTFT to **3.91–4.05 s** warm and **6.11–6.15 s** on first request after restart
+  (L3 SSD restore of 25,712 tokens); the 33.3K-token image variant is **13.31 s** and no longer
+  crashes. A 640-token shared prefix synthetic test persisted across restart and automatically
+  evicted the old prefix on change.

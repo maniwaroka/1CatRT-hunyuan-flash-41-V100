@@ -241,6 +241,18 @@ impl ContinuousScheduler {
         })
     }
 
+    /// True multi-tail shared-prefix branch boundaries (excludes linear continuations).
+    pub(super) fn detect_kv_shared_branch_boundaries(
+        &self,
+        prompt_tokens: &[i32],
+        images: &[VisionImageInput],
+        tenant: u64,
+    ) -> Vec<usize> {
+        self.with_admission_keys(prompt_tokens, images, tenant, |keys| {
+            self.kv_pool.detect_shared_branch_boundaries_for_keys(keys)
+        })
+    }
+
     /// Match at most `max_blocks`, leaving at least one real prompt token for logits.
     pub(super) fn admission_prefix_key(
         &self,

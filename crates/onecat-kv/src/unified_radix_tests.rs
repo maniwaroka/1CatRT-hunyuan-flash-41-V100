@@ -119,6 +119,38 @@ fn compressed_edge_split_and_match_prefix_len() {
 }
 
 #[test]
+fn shared_branch_boundaries_exclude_linear_extensions() {
+    let mut tree = UnifiedRadixCache::new();
+    let k1 = PrefixKey::from_tokens(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 4);
+    tree.insert_from(None, k1.as_slice(), &[10, 11, 12], false);
+    // Linear continuation of a single leaf: not a shared multi-tail prefix.
+    let ext = PrefixKey::from_tokens(
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 20, 21, 22, 23],
+        4,
+    );
+    assert_eq!(tree.detect_shared_branch_boundaries(ext.as_slice()), vec![]);
+
+    // Different tail after 2 blocks: divergence proves a second tail.
+    let k2 = PrefixKey::from_tokens(
+        &[1, 2, 3, 4, 5, 6, 7, 8, 99, 100, 101, 102, 103, 104, 105, 106],
+        4,
+    );
+    assert_eq!(tree.detect_shared_branch_boundaries(k2.as_slice()), vec![2]);
+    tree.insert_from(None, k2.as_slice(), &[10, 11, 20, 21], false);
+    // Existing tails and a further linear extension all resolve to the branch at block 2.
+    assert_eq!(tree.detect_shared_branch_boundaries(k1.as_slice()), vec![2]);
+    assert_eq!(tree.detect_shared_branch_boundaries(k2.as_slice()), vec![2]);
+    let ext2 = PrefixKey::from_tokens(
+        &[
+            1, 2, 3, 4, 5, 6, 7, 8, 99, 100, 101, 102, 103, 104, 105, 106, 200, 201, 202, 203,
+        ],
+        4,
+    );
+    assert_eq!(tree.detect_shared_branch_boundaries(ext2.as_slice()), vec![2]);
+    tree.assert_invariants();
+}
+
+#[test]
 fn leaf_first_tree_lru_never_evicts_parent_before_children() {
     let mut tree = UnifiedRadixCache::new();
     let ka = PrefixKey::from_tokens(&[1, 2, 3, 4, 5, 6, 7, 8], 2);

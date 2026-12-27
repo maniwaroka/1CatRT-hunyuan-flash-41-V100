@@ -355,6 +355,18 @@ impl HybridPrefixCache {
                 {
                     return self.free_gdn_slots.pop_front();
                 }
+                // Prefer evicting non-fork Endpoint snapshots; `is_fork` marks shared-prefix
+                // split boundaries (e.g. system/tool prompts reused across conversations).
+                if self
+                    .evict_one_by_cost(|_, e| {
+                        e.tier == CheckpointTier::Endpoint
+                            && !e.is_fork
+                            && matches!(e.state, HybridStateKind::GdnSlot(_))
+                    })
+                    .is_some()
+                {
+                    return self.free_gdn_slots.pop_front();
+                }
                 if self
                     .evict_one_by_cost(|_, e| {
                         e.tier == CheckpointTier::Endpoint
@@ -840,6 +852,15 @@ impl HybridPrefixCache {
                 .or_else(|| {
                     (cur_periodic > self.periodic_reserve || tier == CheckpointTier::Periodic)
                         .then(|| self.evict_one_by_cost(|_, e| e.tier == CheckpointTier::Periodic))
+                        .flatten()
+                })
+                .or_else(|| {
+                    (tier == CheckpointTier::Endpoint)
+                        .then(|| {
+                            self.evict_one_by_cost(|_, e| {
+                                e.tier == CheckpointTier::Endpoint && !e.is_fork
+                            })
+                        })
                         .flatten()
                 })
                 .or_else(|| {

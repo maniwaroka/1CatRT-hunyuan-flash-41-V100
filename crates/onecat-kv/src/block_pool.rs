@@ -491,6 +491,19 @@ impl PagedKvPool {
             .collect()
     }
 
+    /// Shared-prefix branch boundaries (token offsets) where the current prompt shares a
+    /// prefix with at least two distinct cached tails. Linear continuations are excluded.
+    pub fn detect_shared_branch_boundaries_for_keys(&self, keys: &[u64]) -> Vec<usize> {
+        if !self.enable_prefix_cache || keys.is_empty() {
+            return Vec::new();
+        }
+        self.radix
+            .detect_shared_branch_boundaries(keys)
+            .into_iter()
+            .map(|b| b * self.block_size)
+            .collect()
+    }
+
     /// Returns whether `block_hash` is currently resident in the RadixTree.
     #[inline]
     pub fn contains_prefix_hash(&self, block_hash: u64) -> bool {

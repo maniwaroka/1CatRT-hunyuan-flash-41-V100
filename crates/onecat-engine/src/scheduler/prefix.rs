@@ -698,6 +698,44 @@ impl ContinuousScheduler {
         splits
     }
 
+    /// Shared-prefix branch boundaries (token offsets) shared by at least two distinct tails,
+    /// detected from the RadixTree plus diverging running peers (linear continuations excluded).
+    fn detect_shared_prefix_boundaries(
+        &self,
+        prompt_tokens: &[i32],
+        images: &[VisionImageInput],
+        tenant: u64,
+    ) -> Vec<usize> {
+        let mut out = self.detect_kv_shared_branch_boundaries(prompt_tokens, images, tenant);
+        let bs = self.kv_pool.block_size();
+        if bs == 0 || prompt_tokens.len() <= bs {
+            out.sort_unstable();
+            out.dedup();
+            return out;
+        }
+        for peer in &self.running {
+            let peer_prompt = &peer.req.prompt_tokens;
+            if peer.req.lora_hash() != tenant || peer_prompt.len() <= bs {
+                continue;
+            }
+            let common = common_multimodal_prefix_len(
+                peer_prompt,
+                &peer.req.vision_images,
+                prompt_tokens,
+                images,
+            );
+            if common > 0 && common < prompt_tokens.len().min(peer_prompt.len()) {
+                let aligned = (common.min(prompt_tokens.len() - 1) / bs) * bs;
+                if aligned >= bs * 2 {
+                    out.push(aligned);
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
     /// Registers a newly admitted sequence in `PagedKvPool` (with L1 + L2 HiCache restore) and
     /// for hybrid/SWA models pins/restores the longest synchronized state boundary checkpoint.
     pub(super) fn register_admitted_prefix(
@@ -725,6 +763,38 @@ impl ContinuousScheduler {
 
         if self.hybrid_cache.is_some() {
             let bs = self.kv_pool.block_size();
+            // Persistently protect a true multi-tail shared prefix boundary (e.g. a system +
+            // tool-schema prompt reused across conversations) in L3. A changed shared prefix
+            // replaces and evicts the previous protected entry.
+            let shared_branch = self.detect_shared_prefix_boundaries(prompt_tokens, images, tenant);
+            if let Some(&boundary) = shared_branch.last()
+                && boundary > 0
+            {
+                let blocks = boundary / bs;
+                let hash = self.with_admission_keys(prompt_tokens, images, tenant, |keys| {
+                    blocks
+                        .checked_sub(1)
+                        .and_then(|b| keys.get(b).copied())
+                });
+                if let Some(hash) = hash
+                    && let Some(ref mut disk) = self.l3_disk
+                {
+                    let before = disk.shared_protected_hash();
+                    let existed = disk.contains(hash);
+                    let promoted = disk.note_shared_branch(hash);
+                    let after = disk.shared_protected_hash();
+                    if (promoted && before != Some(hash)) || before != after {
+                        tracing::info!(
+                            hash = format!("{hash:016x}"),
+                            boundary,
+                            existed,
+                            before = before.map(|h| format!("{h:016x}")),
+                            after = after.map(|h| format!("{h:016x}")),
+                            "L3 shared prefix persistent cache updated"
+                        );
+                    }
+                }
+            }
             let split_boundaries =
                 self.detect_shared_split_boundaries(prompt_tokens, images, tenant);
             let l2_peek = if self.kv_pool.has_hicache() {

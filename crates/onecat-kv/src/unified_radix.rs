@@ -820,6 +820,52 @@ impl UnifiedRadixCache {
         boundaries
     }
 
+    /// Shared-prefix branch boundaries: block offsets where the current key path shares a
+    /// prefix with at least two distinct cached tails (or diverges from an existing cached
+    /// path, proving a second tail). Linear extensions of a single leaf are excluded.
+    pub fn detect_shared_branch_boundaries(&self, keys: &[u64]) -> Vec<usize> {
+        let mut boundaries = Vec::new();
+        if keys.is_empty() {
+            return boundaries;
+        }
+        let mut cur = ROOT_ID;
+        let mut matched = 0usize;
+        while matched < keys.len() {
+            let Some(&child_id) = self
+                .node(cur)
+                .and_then(|n| n.children.get(&keys[matched]))
+            else {
+                // No matching next block. If this node already has another cached child, the
+                // current prompt creates a second tail after `matched` shared blocks.
+                if matched > 0 && self.node(cur).is_some_and(|n| !n.children.is_empty()) {
+                    boundaries.push(matched);
+                }
+                break;
+            };
+            let Some(child) = self.node(child_id) else {
+                break;
+            };
+            let common = common_prefix_len(&child.keys, &keys[matched..]);
+            let new_matched = matched + common;
+            if common < child.keys.len() {
+                // Diverged inside a compressed edge. If the prompt ended inside the edge
+                // (new_matched == keys.len()), there is no distinct current tail.
+                if common > 0 && new_matched < keys.len() {
+                    boundaries.push(new_matched);
+                }
+                break;
+            }
+            matched = new_matched;
+            if child.children.len() >= 2 && matched > 0 {
+                boundaries.push(matched);
+            }
+            cur = child_id;
+        }
+        boundaries.sort_unstable();
+        boundaries.dedup();
+        boundaries
+    }
+
     /// Matches up to `max_blocks` keys, splits any partial edge, bumps LRU ticks, and pins
     /// every node along `root -> last_node`.
     pub fn match_and_pin(&mut self, keys: &[u64], max_blocks: usize) -> RadixMatch {
