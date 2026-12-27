@@ -247,8 +247,16 @@ pub fn bind_vision_weights(
 /// matching torch `F.interpolate(scale_factor=((gh+0.1)/128, (gw+0.1)/128),
 /// mode="bilinear", align_corners=False)` and Strata's `k_posemb` (FP32 math, FP16 output).
 pub fn hy41_pos_embed_fp16(table_f32: &[f32], gh: usize, gw: usize) -> Result<Vec<u16>> {
-    if gh == 0 || gw == 0 || gh > HY41_VIT_POS_EDGE || gw > HY41_VIT_POS_EDGE {
-        bail!("hy41_pos_embed_fp16: invalid grid {gh}x{gw} (edge {HY41_VIT_POS_EDGE})");
+    // The learned table is 128x128, but torch F.interpolate accepts any output grid that
+    // fits the configured pixel budget; tall/wide images can have a side >128 patches
+    // (e.g. a 1320x2848 portrait -> 82x178). Only the total patch budget is bounded.
+    let patches = gh
+        .checked_mul(gw)
+        .ok_or_else(|| anyhow::anyhow!("hy41_pos_embed_fp16: grid {gh}x{gw} overflow"))?;
+    if gh == 0 || gw == 0 || patches > HY41_VIT_MAX_PATCHES {
+        bail!(
+            "hy41_pos_embed_fp16: invalid grid {gh}x{gw} (max {HY41_VIT_MAX_PATCHES} patches)"
+        );
     }
     let edge = HY41_VIT_POS_EDGE;
     let d = HY41_VIT_HIDDEN;
@@ -782,7 +790,14 @@ mod tests {
                 row[1] = c as f32;
             }
         }
-        for (gh, gw) in [(4usize, 4usize), (2, 3), (128, 128), (16, 128)] {
+        for (gh, gw) in [
+            (4usize, 4usize),
+            (2, 3),
+            (128, 128),
+            (16, 128),
+            (178, 82),
+            (82, 178),
+        ] {
             let out = hy41_pos_embed_fp16(&table, gh, gw).unwrap();
             assert_eq!(out.len(), gh * gw * HY41_VIT_HIDDEN);
             // Coordinates stay within the table range.
