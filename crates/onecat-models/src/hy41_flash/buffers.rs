@@ -33,6 +33,9 @@ pub struct StepMeta {
     pub query_start_loc: Vec<i32>,
     pub block_table: Vec<i32>,
     pub state_slots: Vec<i32>,
+    /// Per-sequence stable MTP/draft slot (`-1` when the request has no MTP slot); used to
+    /// pick the single DFly capture owner when multiple sequences share a step.
+    pub mtp_seq_slots: Vec<i32>,
     pub engram_prefix_seeds: Vec<[i32; 3]>,
     /// Logical token index per step token (decoupled from RoPE positions for VLM decode,
     /// where the engine sends `positions = logical + mrope_delta`).
@@ -61,16 +64,14 @@ pub struct Hy41IndexerBuffers {
     pub d_idx_ik_norm: DeviceBuffer,
     /// F16 `[t_cap + 4, 128]` old tail rows + current chunk `ik` rows.
     pub d_idx_ik_ext: DeviceBuffer,
-    /// F16 `[12, max_pools, 128]` persistent pooled keys per DSA layer.
+    /// F16 `[banks, 12, max_pools, 128]` persistent pooled keys per concurrent sequence
+    /// bank and DSA layer (`banks == max_batch`, 1 for single-request serving).
     pub d_idx_pooled: DeviceBuffer,
-    /// F16 `[12, 4, 128]` persistent incomplete-group `ik` rows per DSA layer.
+    /// F16 `[banks, 12, 4, 128]` persistent incomplete-group `ik` rows per bank/layer.
     pub d_idx_tail_ik: DeviceBuffer,
     /// F32 `[tile_rows, max_pools]` additive interleaved query·pooled scores for the
     /// current query-row tile (`tile_rows = max(t_cap / 16, 1)`: selection runs per tile).
     pub d_idx_scores: DeviceBuffer,
-    /// F32 `[tile_rows * 16, max_pools]` all-head raw dot scratch for the current tile
-    /// (rows ordered `q*16 + head`; same bytes as `t_cap * max_pools * 4`).
-    pub d_idx_tmp: DeviceBuffer,
     /// I32 `[t_cap, 2048]` selected absolute token positions per query.
     pub d_idx_sel: DeviceBuffer,
     /// I32 `[t_cap]` selected count per query.
@@ -79,6 +80,30 @@ pub struct Hy41IndexerBuffers {
     /// (`mask_mode=2` over compactly gathered/expanded rows, avoiding a host `sel_count` sync).
     pub d_idx_iota: DeviceBuffer,
     pub max_pools: usize,
+    /// Number of per-sequence IndexPool state banks (`max_batch`).
+    pub num_banks: usize,
+}
+
+impl Hy41IndexerBuffers {
+    /// Byte offset of `(bank, layer_slot)` in `d_idx_pooled` layout
+    /// `[bank][layer][max_pools][128]` F16.
+    #[inline]
+    pub fn pooled_layer_offset_bytes(&self, bank: usize, layer_slot: usize) -> usize {
+        debug_assert!(bank < self.num_banks);
+        ((bank * HY41_DSA_LAYERS.len() + layer_slot) * self.max_pools)
+            * HY41_INDEX_HEAD_DIM
+            * 2
+    }
+
+    /// Byte offset of `(bank, layer_slot)` in `d_idx_tail_ik` layout
+    /// `[bank][layer][4][128]` F16.
+    #[inline]
+    pub fn tail_layer_offset_bytes(&self, bank: usize, layer_slot: usize) -> usize {
+        debug_assert!(bank < self.num_banks);
+        ((bank * HY41_DSA_LAYERS.len() + layer_slot) * HY41_INDEX_KPOOL)
+            * HY41_INDEX_HEAD_DIM
+            * 2
+    }
 }
 
 /// All fixed device buffers of the M1 eager runner (allocated once in `new`).
@@ -349,9 +374,9 @@ impl Hy41Buffers {
         let d_dense_h = alloc_zero(sess, t_cap * dense_inter_local * f16, stream)?;
         let d_dense_up = alloc_zero(sess, t_cap * dense_inter_local * f16, stream)?;
 
-        // DFly target verify computes logits for k+1 (<=8) rows of a single sequence.
+        // DFly target verify computes logits for (k+1) rows per sequence across the batch.
         let logit_rows_cap = b_cap.max(if reserved_extra_bytes > 0 {
-            super::dfly::DFLY_MAX_VERIFY
+            super::dfly::DFLY_MAX_VERIFY_TOTAL
         } else {
             1
         });
@@ -417,20 +442,20 @@ impl Hy41Buffers {
                 d_idx_ik_ext: alloc_zero(sess, (t_cap + HY41_INDEX_KPOOL) * hd * f16, stream)?,
                 d_idx_pooled: alloc_zero(
                     sess,
-                    dsa_layers * max_pools * hd * f16,
+                    b_cap * dsa_layers * max_pools * hd * f16,
                     stream,
                 )?,
-                d_idx_tail_ik: alloc_zero(sess, dsa_layers * HY41_INDEX_KPOOL * hd * f16, stream)?,
-                d_idx_scores: alloc_zero(sess, index_tile_rows * max_pools * 4, stream)?,
-                d_idx_tmp: alloc_zero(
+                d_idx_tail_ik: alloc_zero(
                     sess,
-                    index_tile_rows * HY41_INDEX_HEADS * max_pools * 4,
+                    b_cap * dsa_layers * HY41_INDEX_KPOOL * hd * f16,
                     stream,
                 )?,
+                d_idx_scores: alloc_zero(sess, index_tile_rows * max_pools * 4, stream)?,
                 d_idx_sel: alloc_zero(sess, t_cap * HY41_INDEX_MAX_SEL * 4, stream)?,
                 d_idx_sel_count: alloc_zero(sess, t_cap * 4, stream)?,
                 d_idx_iota,
                 max_pools,
+                num_banks: b_cap,
             })
         } else {
             None

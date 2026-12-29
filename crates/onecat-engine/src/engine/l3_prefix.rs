@@ -9,16 +9,19 @@
 // evict the host-warmed Engram/PLE table from RAM.
 
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use onecat_kv::l3_format::{
+    L3ChainBoundary, L3_CHAIN_MANIFEST_FILE, L3_CHAIN_STATES_FILE, encode_chain_manifest,
+};
 use onecat_kv::{
     L3LoadPlan, L3RankSum, L3SavePlan, L3StoreConfig, Xxh64, l3_entry_dir, l3_kv_rank_path,
-    l3_state_rank_path, l3_sum_rank_path, l3_tmp_dir, write_rank_sum,
+    l3_state_rank_path, l3_tmp_dir, write_rank_sum,
 };
-use onecat_ops::{Event, HostMutPtr, HostPtr, OnecatStream, PinnedBuf};
+use onecat_ops::{Event, HostPtr, OnecatStream, PinnedBuf};
 use onecat_ops::host::fadvise_dontneed;
 use onecat_plan::{EngineConfig, ModelConfig, PdRole, SM70ExecutionPlan};
 use tracing::{info, warn};
@@ -71,7 +74,7 @@ pub(super) fn build_l3_plan_config(
     if topo.l3_nvme_dir.is_empty() {
         bail!(
             "--l3-nvme-gb {} requires --l3-nvme-dir <cache_dir> for the persistent SSD L3 prefix \
-             cache (e.g. --l3-nvme-dir /var/cache/hy41/l3)",
+             cache (e.g. --l3-nvme-dir <cache-root>/hy41-l3-cache)",
             topo.l3_nvme_gb
         );
     }
@@ -173,25 +176,6 @@ fn l3_model_fingerprint(
 /// prefix-page hooks. One page holds `[layer][block_size][576]` FP16 = 774,144 B, the same
 /// layout as `kv.r{rank}.bin`; `PinnedBuf` is allocated once per L3 load/save call and reused
 /// for every block (event sync before reuse so async DMA never races the next block).
-/// Batched KV write buffer for L3 saves (8 MiB): one streaming xxh64 over the concatenated
-/// layer slices + ~600 sequential writes for a 100K shared entry instead of per-block writes.
-const L3_WRITE_CHUNK_BYTES: usize = 8 << 20;
-
-fn flush_l3_kv_write(
-    kh: &mut Xxh64,
-    kvf: &mut File,
-    buf: &mut Vec<u8>,
-    kv_len: &mut u64,
-) -> Result<()> {
-    if !buf.is_empty() {
-        kh.update(buf);
-        kvf.write_all(buf)?;
-        *kv_len += buf.len() as u64;
-        buf.clear();
-    }
-    Ok(())
-}
-
 struct KvPageStage {
     page: PinnedBuf<u8>,
     done: Event,
@@ -218,9 +202,10 @@ fn use_host_kv_pages(st: &ActiveRankState, block_bytes: usize) -> bool {
     host_bytes > 0 && host_bytes == block_bytes
 }
 
-/// Executes planned L3 restores on one rank: reads this rank's `kv.r{rank}.bin` slices and
-/// `state.r{rank}.bin`, H2D-copies KV blocks into their L1 physical blocks and installs the
-/// state blob into the dedicated prefix slot. Runs before `restore_gdn_states`/forward.
+/// Executes planned L3 restores on one rank: reads this rank's KV slices (from the endpoint
+/// entry named by `entry_hash`; a chain-boundary hit reads only the first `n_blocks`) and the
+/// endpoint or chain state blob, H2D-copies KV blocks into their L1 physical blocks and installs
+/// the state blob into the dedicated prefix slot.
 pub(super) fn execute_l3_loads(
     ctx: &RankCtx,
     st: &mut ActiveRankState,
@@ -230,7 +215,6 @@ pub(super) fn execute_l3_loads(
     if plans.is_empty() {
         return Ok(());
     }
-    let root = ctx.plan.scheduler.topology.l3_nvme_dir.as_path();
     let rank = ctx.rank;
     let block_bytes = st.runner.l3_kv_block_bytes();
     if block_bytes == 0 {
@@ -244,7 +228,7 @@ pub(super) fn execute_l3_loads(
     };
     let mut buf = if host_pages { Vec::new() } else { vec![0u8; block_bytes] };
     for plan in plans {
-        let dir = l3_entry_dir(&root, plan.hash);
+        let dir = l3_entry_dir(&plan.root, plan.entry_hash);
         // Shared entries store one KV/state copy (rank 0); all ranks read the same files so the
         // OS page cache dedups disk traffic. Legacy v1 entries keep per-rank files.
         let kv_rank = if plan.kv_shared { 0 } else { rank };
@@ -289,19 +273,22 @@ pub(super) fn execute_l3_loads(
                 st.runner.l3_import_kv_block(phys, &buf, stream)?;
             }
         }
-        // Shared files stay in the page cache so sibling ranks read them from RAM (4.9 GB total
-        // for a 100K entry instead of 19.6 GB); per-rank files are dropped after use.
         if !plan.kv_shared {
             fadvise_dontneed(&kv_file, 0, 0);
         }
         if plan.state_bytes > 0 {
-            let sp = l3_state_rank_path(&dir, state_rank);
-            let mut sf = File::open(&sp).with_context(|| format!("open {}", sp.display()))?;
+            let (sp, off, shared_file) = if !plan.state_path.as_os_str().is_empty() {
+                // Chain state slice bundled in the parent entry's chain_states.bin.
+                (plan.state_path.clone(), plan.state_offset, true)
+            } else {
+                (l3_state_rank_path(&dir, state_rank), 0, plan.state_shared)
+            };
+            let sf = File::open(&sp).with_context(|| format!("open {}", sp.display()))?;
             let mut sbuf = vec![0u8; plan.state_bytes];
-            sf.read_exact(&mut sbuf)
+            sf.read_exact_at(&mut sbuf, off)
                 .with_context(|| format!("read {}", sp.display()))?;
             st.runner.l3_import_state_blob(plan.state_slot, &sbuf)?;
-            if !plan.state_shared {
+            if !shared_file {
                 fadvise_dontneed(&sf, 0, 0);
             }
         }
@@ -309,52 +296,86 @@ pub(super) fn execute_l3_loads(
     Ok(())
 }
 
-/// Executes planned L3 checkpoint saves on one rank. Failures are logged and leave only a partial
-/// staging dir without `sum.r{rank}`; the coordinator's commit then drops the entry cleanly
-/// without failing the user step.
-pub(super) fn execute_l3_saves(
-    ctx: &RankCtx,
-    st: &mut ActiveRankState,
-    plans: &[L3SavePlan],
+/// Gathers the KV prefix bytes for one save plan. Host-KV pages are authoritative and updated on
+/// every scatter, so this is a pinned-memory memcpy (no GPU sync/export). Falls back to the GPU
+/// export hook only if a block is not host-resident.
+fn gather_kv_bytes(
+    st: &ActiveRankState,
+    plan: &L3SavePlan,
+    block_bytes: usize,
     stream: OnecatStream,
-) {
-    if plans.is_empty() {
-        return;
-    }
-    let root = ctx.plan.scheduler.topology.l3_nvme_dir.as_path();
-    for plan in plans {
-        if plan.kv_shared != plan.state_shared {
-            warn!(
-                rank = ctx.rank,
-                hash = format!("{:016x}", plan.hash),
-                "L3 save: unsupported mixed shared flags; entry skipped"
-            );
-            continue;
-        }
-        // Shared replica entry: only rank 0 exports and writes `kv.r0.bin`/`state.r0.bin`/`sum.r0`;
-        // other ranks return immediately (the step's all-rank ack still gates the coordinator
-        // commit, and rank 0's data is byte-identical to theirs).
-        let shared = plan.kv_shared;
-        if shared && ctx.rank != 0 {
-            continue;
-        }
-        if let Err(e) = save_one_rank(ctx, st, plan, &root, stream) {
-            warn!(
-                rank = ctx.rank,
-                hash = format!("{:016x}", plan.hash),
-                tokens = plan.token_count,
-                error = %e,
-                "L3 prefix save failed; entry skipped"
-            );
-            let dir = l3_tmp_dir(&root, plan.hash);
-            let _ = fs::remove_file(l3_sum_rank_path(&dir, if shared { 0 } else { ctx.rank }));
+) -> Result<Vec<u8>> {
+    let mut kv = Vec::with_capacity(plan.n_blocks * block_bytes);
+    for &phys in &plan.blocks {
+        let before = kv.len();
+        // The host visit callback yields one slice per layer (42 slices per block); append all
+        // of them and validate the total block length.
+        let ok = st.runner.l3_visit_host_resident_kv_block(phys, &mut |slice| {
+            kv.extend_from_slice(slice);
+            Ok(())
+        })?;
+        if ok {
+            if kv.len() - before != block_bytes {
+                bail!(
+                    "host KV block {phys} yielded {} bytes, expected {block_bytes}",
+                    kv.len() - before
+                );
+            }
+        } else {
+            kv.truncate(before);
+            let bytes = st.runner.l3_export_kv_block(phys, stream)?;
+            if bytes.len() != block_bytes {
+                bail!(
+                    "exported block {phys} has {} bytes, expected {block_bytes}",
+                    bytes.len()
+                );
+            }
+            kv.extend_from_slice(&bytes);
         }
     }
+    Ok(kv)
 }
 
-fn save_one_rank(
+/// Writes one entry's files and the final atomic `sum.r{owned}` marker in a background thread.
+#[allow(clippy::too_many_arguments)]
+fn write_entry_files(
+    root: &Path,
+    hash: u64,
+    owned: usize,
+    kv: &[u8],
+    state: &[u8],
+    chain_states: &[u8],
+    chain_manifest: &[u8],
+    sum: &L3RankSum,
+) -> Result<()> {
+    let dir = l3_tmp_dir(root, hash);
+    fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
+    let write_synced = |path: &Path, bytes: &[u8]| -> Result<()> {
+        let mut f = File::create(path).with_context(|| format!("create {}", path.display()))?;
+        f.write_all(bytes)?;
+        f.sync_data().ok();
+        Ok(())
+    };
+    write_synced(&l3_kv_rank_path(&dir, owned), kv)?;
+    if !state.is_empty() {
+        write_synced(&l3_state_rank_path(&dir, owned), state)?;
+    }
+    if owned == 0 && !chain_manifest.is_empty() {
+        write_synced(&dir.join(L3_CHAIN_STATES_FILE), chain_states)?;
+        write_synced(&dir.join(L3_CHAIN_MANIFEST_FILE), chain_manifest)?;
+    }
+    // `sum.r{owned}` is written atomically last and is the coordinator's completion marker.
+    write_rank_sum(&dir, owned, sum)?;
+    Ok(())
+}
+
+/// Plans and queues one asynchronous L3 checkpoint save. The worker copies authoritative host
+/// KV pages + state snapshots into owned buffers (fast pinned memcpy, no SSD I/O on the TTFT
+/// path), then a background thread writes the entry directly to the SSD; the scheduler commits
+/// the entry once `sum.r0` appears.
+fn queue_async_save(
     ctx: &RankCtx,
-    st: &mut ActiveRankState,
+    st: &ActiveRankState,
     plan: &L3SavePlan,
     root: &Path,
     stream: OnecatStream,
@@ -372,88 +393,150 @@ fn save_one_rank(
         );
     }
     let owned = if plan.kv_shared { 0 } else { rank };
-    let dir = l3_tmp_dir(root, plan.hash);
-    fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
-    let kv_path = l3_kv_rank_path(&dir, owned);
-    let mut kvf = File::create(&kv_path).with_context(|| format!("create {}", kv_path.display()))?;
-    let host_pages = use_host_kv_pages(st, block_bytes);
-    let mut stage = if host_pages {
-        Some(KvPageStage::new(ctx, block_bytes)?)
+    let kv = gather_kv_bytes(st, plan, block_bytes, stream)?;
+    let kv_len = kv.len() as u64;
+    let state = st
+        .runner
+        .l3_export_state_blob(plan.state_slot)?
+        .unwrap_or_default();
+    let state_hash = if state.is_empty() {
+        0
     } else {
-        None
+        onecat_kv::xxh64(&state, 0)
     };
+    // Build state-only chain records (periodic/fork checkpoints) in token order. KV prefix
+    // checksums are computed in one streaming pass over the already-gathered KV buffer.
+    let bs = ctx.plan.block_size.max(1);
+    let mut chain_pairs: Vec<(u64, usize, Vec<u8>)> = Vec::new();
+    for cs in &plan.chain_states {
+        if cs.token_count == 0
+            || cs.token_count >= plan.token_count
+            || !cs.token_count.is_multiple_of(bs)
+        {
+            continue;
+        }
+        if let Some(blob) = st.runner.l3_export_state_blob(cs.state_slot)?
+            && !blob.is_empty()
+        {
+            chain_pairs.push((cs.hash, cs.token_count, blob));
+        }
+    }
+    chain_pairs.sort_by_key(|(_, t, _)| *t);
+    let mut chain_states_buf: Vec<u8> = Vec::new();
+    let mut records: Vec<L3ChainBoundary> = Vec::new();
     let mut kh = Xxh64::new(0);
-    let mut kv_len = 0u64;
-    let mut wbuf: Vec<u8> = Vec::with_capacity(L3_WRITE_CHUNK_BYTES + block_bytes);
-    for &phys in &plan.blocks {
-        if let Some(ref mut stage) = stage {
-            let dst = HostMutPtr::from_mut_slice(stage.page.as_mut_slice());
-            let copied = st.runner.evict_kv_block_to_host_async(
-                phys as usize,
-                dst,
-                stream,
-                &stage.done,
-            )?;
-            if copied != block_bytes {
-                bail!(
-                    "Host-KV L3 export block {phys} copied {copied} bytes, expected {block_bytes}"
-                );
-            }
-            stage
-                .done
-                .sync()
-                .with_context(|| format!("sync L3 export block {phys}"))?;
-            wbuf.extend_from_slice(stage.page.as_slice());
-        } else {
-            let bytes = st.runner.l3_export_kv_block(phys, stream)?;
-            if bytes.len() != block_bytes {
-                bail!(
-                    "exported block {phys} has {} bytes, expected {block_bytes}",
-                    bytes.len()
-                );
-            }
-            wbuf.extend_from_slice(&bytes);
+    let mut hashed = 0usize;
+    for (ch, tokens, blob) in &chain_pairs {
+        let end = (*tokens / bs) * block_bytes;
+        if end > kv.len() || end < hashed {
+            continue;
         }
-        if wbuf.len() >= L3_WRITE_CHUNK_BYTES {
-            flush_l3_kv_write(&mut kh, &mut kvf, &mut wbuf, &mut kv_len)?;
-        }
+        kh.update(&kv[hashed..end]);
+        hashed = end;
+        let prefix_hash = kh.finish();
+        let state_offset = chain_states_buf.len() as u64;
+        chain_states_buf.extend_from_slice(blob);
+        records.push(L3ChainBoundary {
+            hash: *ch,
+            token_count: *tokens as u64,
+            n_blocks: (*tokens / bs) as u64,
+            state_offset,
+            state_len: blob.len() as u64,
+            state_hash: onecat_kv::xxh64(blob, 0),
+            kv_prefix_hash: prefix_hash,
+        });
     }
-    flush_l3_kv_write(&mut kh, &mut kvf, &mut wbuf, &mut kv_len)?;
-    if kv_len != plan.n_blocks as u64 * block_bytes as u64 {
-        bail!(
-            "L3 save hash {:016x}: exported {kv_len} bytes, expected {} (blocks={}, block_bytes={block_bytes})",
-            plan.hash,
-            plan.n_blocks as u64 * block_bytes as u64,
-            plan.n_blocks
-        );
-    }
+    kh.update(&kv[hashed..]);
+    let kv_hash = kh.finish();
+    let chain_manifest = if records.is_empty() {
+        Vec::new()
+    } else {
+        encode_chain_manifest(&records)
+    };
+    let sum = L3RankSum {
+        kv_len,
+        kv_hash,
+        state_len: state.len() as u64,
+        state_hash,
+    };
     info!(
         rank,
         hash = format!("{:016x}", plan.hash),
         blocks = plan.n_blocks,
         bytes = kv_len,
-        "L3 prefix KV export complete"
+        chain = records.len(),
+        "L3 prefix checkpoint queued for async SSD write"
     );
-    kvf.sync_data().ok();
-    fadvise_dontneed(&kvf, 0, 0);
-    let mut sh = Xxh64::new(0);
-    let mut state_len = 0u64;
-    if let Some(blob) = st.runner.l3_export_state_blob(plan.state_slot)? {
-        let sp = l3_state_rank_path(&dir, owned);
-        let mut sf = File::create(&sp).with_context(|| format!("create {}", sp.display()))?;
-        sf.write_all(&blob)?;
-        sh.update(&blob);
-        state_len = blob.len() as u64;
-        sf.sync_data().ok();
-        fadvise_dontneed(&sf, 0, 0);
+    let root_buf = root.to_path_buf();
+    let hash = plan.hash;
+    let owned_rank = owned;
+    let spawned = std::thread::Builder::new()
+        .name(format!("l3-write-{hash:016x}"))
+        .spawn(move || {
+            if let Err(e) = write_entry_files(
+                &root_buf,
+                hash,
+                owned_rank,
+                &kv,
+                &state,
+                &chain_states_buf,
+                &chain_manifest,
+                &sum,
+            ) {
+                warn!(
+                    hash = format!("{hash:016x}"),
+                    error = %e,
+                    "L3 async SSD write failed; entry dropped"
+                );
+                let _ = fs::remove_dir_all(l3_tmp_dir(&root_buf, hash));
+            }
+        });
+    if let Err(e) = spawned {
+        let _ = fs::remove_dir_all(l3_tmp_dir(root, plan.hash));
+        bail!("failed to spawn L3 async writer: {e}");
     }
-    let sum = L3RankSum {
-        kv_len,
-        kv_hash: kh.finish(),
-        state_len,
-        state_hash: sh.finish(),
-    };
-    write_rank_sum(&dir, owned, &sum)
+    Ok(())
+}
+
+/// Executes planned L3 checkpoint saves on one rank. Data is gathered synchronously from
+/// authoritative host pages/state snapshots and written to the SSD in a background thread; the
+/// coordinator commits the entry once the final sum file appears.
+pub(super) fn execute_l3_saves(
+    ctx: &RankCtx,
+    st: &mut ActiveRankState,
+    plans: &[L3SavePlan],
+    stream: OnecatStream,
+) {
+    if plans.is_empty() {
+        return;
+    }
+    let root_buf = ctx.plan.scheduler.topology.l3_nvme_dir.as_path();
+    let root = root_buf.as_path();
+    for plan in plans {
+        if plan.kv_shared != plan.state_shared {
+            warn!(
+                rank = ctx.rank,
+                hash = format!("{:016x}", plan.hash),
+                "L3 save: unsupported mixed shared flags; entry skipped"
+            );
+            continue;
+        }
+        let shared = plan.kv_shared;
+        if shared && ctx.rank != 0 {
+            continue;
+        }
+        if let Err(e) = queue_async_save(ctx, st, plan, root, stream) {
+            warn!(
+                rank = ctx.rank,
+                hash = format!("{:016x}", plan.hash),
+                tokens = plan.token_count,
+                error = %e,
+                "L3 prefix save failed; entry skipped"
+            );
+            let dir = l3_tmp_dir(root, plan.hash);
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
 }
 
 /// Startup summary log line for the persistent L3 tier.
@@ -468,6 +551,6 @@ pub(super) fn log_l3_config(cfg: &L3PlanConfig) {
         state_shared = cfg.store.state_shared,
         stored_copies = if cfg.store.kv_shared { 1 } else { cfg.store.n_ranks },
         state_max_mb = cfg.state_max_bytes as f64 / (1024.0 * 1024.0),
-        "persistent SSD L3 prefix cache enabled"
+        "persistent SSD L3 prefix cache enabled (single-KV chain states)"
     );
 }

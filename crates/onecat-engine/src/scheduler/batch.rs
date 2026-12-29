@@ -273,28 +273,69 @@ impl ContinuousScheduler {
                 self.maybe_plan_gdn_save(idx, end, &mut save_gdn_copies, &mut pending_gdn_saves);
                 let bt = self.kv_pool.block_table(seq_id).unwrap_or(&[]).to_vec();
                 if self.l3_cfg.is_some() {
-                    let seq_ref = &self.running[idx];
-                    let cold_start =
-                        seq_ref.initial_uncached_tokens >= seq_ref.req.prompt_tokens.len();
-                    let allow_regular_save = cold_start
-                        || seq_ref.initial_uncached_tokens >= L3_SAVE_MIN_UNCACHED_TAIL
-                        || seq_ref.req.prompt_tokens.len() < L3_SAVE_SKIP_MIN_PROMPT_TOKENS;
+                    let bs = self.kv_pool.block_size();
+                    let (allow_regular_save, chain_candidates) = {
+                        let seq_ref = &self.running[idx];
+                        let cold_start =
+                            seq_ref.initial_uncached_tokens >= seq_ref.req.prompt_tokens.len();
+                        let allow_regular_save = cold_start
+                            || seq_ref.initial_uncached_tokens >= L3_SAVE_MIN_UNCACHED_TAIL
+                            || seq_ref.req.prompt_tokens.len() < L3_SAVE_SKIP_MIN_PROMPT_TOKENS;
+                        let mut chain_candidates = Vec::new();
+                        if let Some(hc) = self.hybrid_cache.as_ref() {
+                            for &t in &seq_ref.checkpoint_targets {
+                                if t == 0 || t % bs != 0 {
+                                    continue;
+                                }
+                                let Some(ch) = self.checkpoint_hash(&seq_ref.req, t) else {
+                                    continue;
+                                };
+                                if let Some(entry) = hc.get(ch)
+                                    && let onecat_kv::HybridStateKind::GdnSlot(slot) =
+                                        entry.state
+                                {
+                                    chain_candidates.push((
+                                        t,
+                                        onecat_kv::L3ChainState {
+                                            hash: ch,
+                                            token_count: t,
+                                            state_slot: slot,
+                                        },
+                                    ));
+                                }
+                            }
+                        }
+                        chain_candidates.sort_by_key(|(t, _)| *t);
+                        (allow_regular_save, chain_candidates)
+                    };
                     let new_saves: Vec<(u64, usize, i32, u64, onecat_kv::CheckpointTier)> =
                         pending_gdn_saves[l3_pending_before..].to_vec();
                     for (sid, token_count, dst_slot, hash, tier) in new_saves {
                         if sid != seq_id || tier != onecat_kv::CheckpointTier::Endpoint {
                             continue;
                         }
+                        // Bundle all earlier periodic/fork chain checkpoints as state-only
+                        // snapshots inside this one endpoint entry (KV is stored once).
+                        let chain_states: Vec<onecat_kv::L3ChainState> = chain_candidates
+                            .iter()
+                            .filter(|(t, c)| *t < token_count && c.hash != hash)
+                            .map(|(_, c)| *c)
+                            .collect();
                         // Persist a newly observed shared-prefix boundary even on a warm
-                        // request, but do not add 1.3 GB synchronous endpoint exports to the
+                        // request, but do not add large synchronous exports to the
                         // user-visible first-token latency for a short uncached tail.
                         let shared_candidate = self
                             .l3_disk
                             .as_ref()
                             .is_some_and(|disk| disk.is_shared_save_candidate(hash));
                         if (allow_regular_save || shared_candidate)
-                            && let Some(plan) =
-                                self.plan_l3_save(hash, token_count, dst_slot, &bt)
+                            && let Some(plan) = self.plan_l3_save(
+                                hash,
+                                token_count,
+                                dst_slot,
+                                &bt,
+                                chain_states,
+                            )
                         {
                             l3_saves.push(plan);
                         }
@@ -366,6 +407,7 @@ impl ContinuousScheduler {
             save_gdn_copies,
             split_save,
             released_gdn_slots: self.take_released_gdn_slots(),
+            active_seq_ids: self.running.iter().map(|s| s.req.id).collect(),
             tail_saves: self.take_tail_saves(),
             hicache_evict_ops,
             hicache_prefetch_ops,
@@ -615,6 +657,7 @@ impl ContinuousScheduler {
             save_gdn_copies: Vec::new(),
             split_save: None,
             released_gdn_slots: self.take_released_gdn_slots(),
+            active_seq_ids: self.running.iter().map(|s| s.req.id).collect(),
             tail_saves: self.take_tail_saves(),
             hicache_evict_ops,
             hicache_prefetch_ops,
@@ -637,6 +680,7 @@ impl ContinuousScheduler {
         let mut seq_lens = Vec::with_capacity(num_seqs);
         let mut query_start_loc = Vec::with_capacity(num_seqs + 1);
         let mut state_slots = Vec::with_capacity(num_seqs);
+        let mut mtp_seq_slots = Vec::with_capacity(num_seqs);
         let mut logit_token_indices = Vec::with_capacity(num_seqs);
         let mut engram_prefix_seeds = Vec::with_capacity(num_seqs);
         let mut has_engram_seed = false;
@@ -706,6 +750,7 @@ impl ContinuousScheduler {
                 query_start_loc.push((seqs.len() + 1) as i32);
                 logit_token_indices.push(seqs.len() as i32);
                 state_slots.push(seq.gdn_slot);
+                mtp_seq_slots.push(seq.mtp_slot);
                 max_kv_len = max_kv_len.max(total_kv);
 
                 let (seed3, seed_active) = take_pd_decode_engram_seed(seq, pos);
@@ -780,7 +825,7 @@ impl ContinuousScheduler {
                 max_kv_len,
                 is_pure_decode: true,
                 mtp_shifted_tokens: Vec::new(),
-                mtp_seq_slots: Vec::new(),
+                mtp_seq_slots,
                 mtp_produces_output: Vec::new(),
                 engram_prefix_seeds: if has_engram_seed {
                     engram_prefix_seeds
@@ -801,6 +846,7 @@ impl ContinuousScheduler {
             save_gdn_copies,
             split_save: None,
             released_gdn_slots: self.take_released_gdn_slots(),
+            active_seq_ids: self.running.iter().map(|s| s.req.id).collect(),
             tail_saves: self.take_tail_saves(),
             hicache_evict_ops,
             hicache_prefetch_ops,

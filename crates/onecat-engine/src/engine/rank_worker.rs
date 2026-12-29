@@ -447,6 +447,8 @@ fn execute_rank_mtp_round(
     if !dispatch.released_gdn_slots.is_empty() {
         st.runner.release_gdn_slots(&dispatch.released_gdn_slots);
     }
+    st.runner
+        .set_active_seqs(&dispatch.seq_ids, &dispatch.active_seq_ids);
     execute_hicache_prefetches_lockstep(ctx, st, &dispatch.hicache_prefetch_ops, stream)?;
     execute_state_l2_promotes_lockstep(ctx, st, &dispatch.state_l2_promote_ops, stream)?;
     let k = dispatch.round.mtp_steps as usize;
@@ -566,6 +568,8 @@ fn execute_rank_step(
     if !step.released_gdn_slots.is_empty() {
         st.runner.release_gdn_slots(&step.released_gdn_slots);
     }
+    st.runner
+        .set_active_seqs(&step.seq_ids, &step.active_seq_ids);
     execute_hicache_prefetches_lockstep(ctx, st, &step.hicache_prefetch_ops, stream)?;
     execute_state_l2_promotes_lockstep(ctx, st, &step.state_l2_promote_ops, stream)?;
     super::l3_prefix::execute_l3_loads(ctx, st, &step.l3_loads, stream)?;

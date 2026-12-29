@@ -876,3 +876,90 @@ fn shared_corruption_missing_files_and_leader_sum_guard() {
     assert!(!res.tmp_dir.exists());
     assert!(!l3_entry_dir(tmp.path(), 0x5555).exists());
 }
+
+
+#[test]
+fn chain_boundaries_share_one_kv_copy_and_rebuild_on_restart() {
+    let tmp = TempRoot::new("chain");
+    let cap = entry_size(4, 8) + 64 * 1024;
+    let c = cfg_nr(tmp.path(), cap, NR, true);
+    let mut cache = L3DiskCache::open(c.clone()).unwrap();
+    let entry = 0x77u64;
+    let state = vec![0xABu8; 8];
+    let n_blocks = 4usize;
+    assert!(
+        cache
+            .begin_write(&L3WriteRequest {
+                hash: entry,
+                token_count: n_blocks * BS,
+                n_blocks,
+                state_bytes_est: state.len(),
+                require_state: true,
+            })
+            .is_some()
+    );
+    let dir = l3_tmp_dir(tmp.path(), entry);
+    // Full KV bytes: simple deterministic pattern.
+    let mut kv = Vec::with_capacity(n_blocks * KV_BYTES);
+    for b in 0..n_blocks {
+        kv.extend(std::iter::repeat_n((0x40u8).wrapping_add(b as u8), KV_BYTES));
+    }
+    fs::write(l3_kv_rank_path(&dir, 0), &kv).unwrap();
+    fs::write(l3_state_rank_path(&dir, 0), &state).unwrap();
+    // Chain boundary at 2 blocks (BS=4 -> 8 tokens): only state is stored; KV is the prefix of
+    // the parent entry's KV file.
+    let boundary_hash = 0x88u64;
+    let boundary_state = vec![0xCDu8; 12];
+    let prefix_bytes = 2 * KV_BYTES;
+    let kv_prefix_hash = xxh64(&kv[..prefix_bytes], 0);
+    let rec = L3ChainBoundary {
+        hash: boundary_hash,
+        token_count: (2 * BS) as u64,
+        n_blocks: 2,
+        state_offset: 0,
+        state_len: boundary_state.len() as u64,
+        state_hash: xxh64(&boundary_state, 0),
+        kv_prefix_hash,
+    };
+    let manifest = encode_chain_manifest(&[rec]);
+    fs::write(dir.join(L3_CHAIN_STATES_FILE), &boundary_state).unwrap();
+    fs::write(dir.join(L3_CHAIN_MANIFEST_FILE), &manifest).unwrap();
+    let sum = L3RankSum {
+        kv_len: kv.len() as u64,
+        kv_hash: xxh64(&kv, 0),
+        state_len: state.len() as u64,
+        state_hash: xxh64(&state, 0),
+    };
+    write_rank_sum(&dir, 0, &sum).unwrap();
+    let meta = cache.commit_write(entry).unwrap();
+    assert_eq!(meta.n_blocks, 4);
+    assert!(cache.contains(entry));
+    assert!(cache.contains(boundary_hash));
+    let expected_bytes = l3_entry_bytes_for(4, KV_BYTES as u64, NR, 8, true, true)
+        + manifest.len() as u64
+        + boundary_state.len() as u64;
+    assert_eq!(cache.used_bytes(), expected_bytes);
+    // A prompt sharing only the first 2 blocks hits the chain boundary; KV is read from the
+    // parent's single KV file and state from chain_states.bin.
+    let chain: Vec<u64> = vec![0, boundary_hash, 0, 0, 0];
+    assert_eq!(cache.lookup_candidate(&chain, 5), Some((2, boundary_hash)));
+    let resolved = cache.validate(boundary_hash).unwrap();
+    assert!(resolved.chain);
+    assert_eq!(resolved.entry_hash, entry);
+    assert_eq!(resolved.meta.n_blocks, 2);
+    assert_eq!(resolved.meta.token_count, (2 * BS) as u64);
+    assert_eq!(resolved.state_offset, 0);
+    assert!(resolved.state_path.ends_with(L3_CHAIN_STATES_FILE));
+    // Chain index and accounting survive close/reopen.
+    drop(cache);
+    let mut cache2 = L3DiskCache::open(c).unwrap();
+    assert!(cache2.contains(entry));
+    assert!(cache2.contains(boundary_hash));
+    assert_eq!(cache2.lookup_candidate(&chain, 5), Some((2, boundary_hash)));
+    let resolved2 = cache2.validate(boundary_hash).unwrap();
+    assert!(resolved2.chain);
+    // Removing the parent removes the chain boundary too.
+    cache2.remove_entry(entry);
+    assert!(!cache2.contains(entry));
+    assert!(!cache2.contains(boundary_hash));
+}

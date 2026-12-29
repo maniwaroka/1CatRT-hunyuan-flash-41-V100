@@ -28,7 +28,10 @@ const SPIKE_REJECT_RATIO: f64 = 1.75;
 /// (~15.5–20% per extra token, matching measured V100 Qwen4 ratios `1.00 : 1.37 : 1.92` for
 /// `k = 1, 3, 7`). Pure function of `(rows, k)` — completely immune to wall-clock jitter,
 /// host PLE page faults, and cross-request mutable probe state.
-pub(super) fn deterministic_relative_cost(rows: usize, k: usize) -> f64 {
+/// Same roofline curve with a per-model slope multiplier. Hy41 DFly measurements at 256K
+/// (fixed k=1/3/7: ~39.5/47.1/61.0 ms per round) correspond to ~1.6x the generic slope.
+#[inline]
+pub(super) fn deterministic_relative_cost_scaled(rows: usize, k: usize, scale: f64) -> f64 {
     let slope = match rows {
         0..=1 => 0.055,
         2 => 0.075,
@@ -36,7 +39,7 @@ pub(super) fn deterministic_relative_cost(rows: usize, k: usize) -> f64 {
         5..=8 => 0.155,
         _ => 0.200,
     };
-    1.0 + slope * k.saturating_sub(1) as f64
+    1.0 + slope * scale * k.saturating_sub(1) as f64
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -103,11 +106,23 @@ impl RoundCosts {
     /// Depends solely on `(rows, fallback, candidates, expected)` — never mutates or reads
     /// wall-clock timing state, ensuring identical serial greedy replays select identical `K`
     /// on every round under both cold PLE page faults and zero-fault steady execution (RSI-0078).
+    #[cfg(test)]
     pub(super) fn choose_deterministic(
         rows: usize,
         fallback: usize,
         candidates: &[usize],
         expected: &[f64; MAX_K + 1],
+    ) -> usize {
+        Self::choose_deterministic_scaled(rows, fallback, candidates, expected, 1.0, 1.05)
+    }
+
+    pub(super) fn choose_deterministic_scaled(
+        rows: usize,
+        fallback: usize,
+        candidates: &[usize],
+        expected: &[f64; MAX_K + 1],
+        cost_scale: f64,
+        switch_margin: f64,
     ) -> usize {
         let Some(&full) = candidates.first() else {
             return fallback;
@@ -120,15 +135,16 @@ impl RoundCosts {
         } else {
             full
         };
-        let fallback_score = expected[fallback] / deterministic_relative_cost(rows, fallback);
+        let cost = |k: usize| deterministic_relative_cost_scaled(rows, k, cost_scale.max(0.1));
+        let fallback_score = expected[fallback] / cost(fallback);
         let mut winner = fallback;
         let mut best = fallback_score;
         for &k in candidates {
             if !(1..=MAX_K).contains(&k) || k == fallback {
                 continue;
             }
-            let score = expected[k] / deterministic_relative_cost(rows, k);
-            if score > fallback_score * 1.05 && score > best {
+            let score = expected[k] / cost(k);
+            if score > fallback_score * switch_margin && score > best {
                 winner = k;
                 best = score;
             }

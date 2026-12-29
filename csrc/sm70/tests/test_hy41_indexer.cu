@@ -313,6 +313,71 @@ bool test_score_fused(const Ctx& ctx) {
   return all_ok;
 }
 
+// Fused H=16 FP16 HMMA884 score kernel vs CPU reference (no per-head tmp).
+bool test_score_hmma(const Ctx& ctx) {
+  constexpr int HEADS = 16, KD = 128;
+  const float scale = 1.0f / std::sqrt(2048.0f);
+  bool all_ok = true;
+  struct Case { int T, N; };
+  const Case cases[] = {{1, 1}, {1, 37}, {2, 128}, {3, 129}, {7, 300}};
+  for (const Case& tc : cases) {
+    const int T = tc.T, N = tc.N;
+    std::vector<half> q(static_cast<size_t>(T) * HEADS * KD);
+    std::vector<half> keys(static_cast<size_t>(N) * KD);
+    std::vector<float> hw(static_cast<size_t>(T) * HEADS);
+    for (auto& v : q) v = __float2half_rn(randf(-1.0f, 1.0f));
+    for (auto& v : keys) v = __float2half_rn(randf(-1.0f, 1.0f));
+    for (auto& v : hw) v = randf(-0.5f, 0.5f);
+    Buf d_q(ctx.sess, q.size() * 2), d_keys(ctx.sess, keys.size() * 2),
+        d_hw(ctx.sess, hw.size() * 4),
+        d_scores(ctx.sess, static_cast<size_t>(T) * N * 4);
+    CHECK_TRUE(d_q.p && d_keys.p && d_hw.p && d_scores.p, "hmma alloc");
+    CHECK_TRUE(upload(d_q, q, ctx.stream) && upload(d_keys, keys, ctx.stream) &&
+                   upload(d_hw, hw, ctx.stream),
+               "hmma upload");
+    OnecatHy41IndexerScoreHmmaDesc d{};
+    d.q = d_q.p;
+    d.keys = d_keys.p;
+    d.hw = static_cast<const float*>(d_hw.p);
+    d.scores = static_cast<float*>(d_scores.p);
+    d.num_queries = T;
+    d.n_pools = N;
+    d.hw_scale = scale;
+    CHECK_OK(onecat_hy41_indexer_score_hmma_fp16(&d, ctx.stream));
+    std::vector<float> got;
+    CHECK_TRUE(download(d_scores, got, static_cast<size_t>(T) * N, ctx.stream),
+               "hmma download");
+    float max_err = 0.0f, max_ref = 1e-6f;
+    for (int t = 0; t < T; ++t) {
+      for (int p = 0; p < N; ++p) {
+        float ref = 0.0f;
+        for (int h = 0; h < HEADS; ++h) {
+          const half* qr = q.data() + (static_cast<size_t>(t) * HEADS + h) * KD;
+          const half* kr = keys.data() + static_cast<size_t>(p) * KD;
+          float dot = 0.0f;
+          for (int k = 0; k < KD; ++k)
+            dot += __half2float(qr[k]) * __half2float(kr[k]);
+          ref += std::max(dot, 0.0f) * hw[static_cast<size_t>(t) * HEADS + h] *
+                 scale;
+        }
+        const float g = got[static_cast<size_t>(t) * N + p];
+        max_err = std::max(max_err, std::fabs(g - ref));
+        max_ref = std::max(max_ref, std::fabs(ref));
+        if (!near(g, ref, 2e-3f, 2e-3f)) {
+          std::fprintf(stderr,
+                       "[FAIL] hmma T=%d N=%d t=%d p=%d got=%f ref=%f\n", T,
+                       N, t, p, g, ref);
+          return false;
+        }
+      }
+    }
+    std::printf("[PASS] indexer score_hmma T=%d N=%d max_abs=%.6g max_ref=%.6g\n",
+                T, N, max_err, max_ref);
+    all_ok = all_ok && true;
+  }
+  return all_ok;
+}
+
 // CPU reference: select top k causal pools (tie lower index), emit sorted
 // ascending token positions = selected pools' tokens then own tail g0..pos.
 void cpu_select(const float* row, int n_pools, int pos, int max_sel,
@@ -685,6 +750,7 @@ int main() {
   ok = test_pool(ctx) && ok;
   ok = test_score(ctx) && ok;
   ok = test_score_fused(ctx) && ok;
+  ok = test_score_hmma(ctx) && ok;
   ok = test_select(ctx) && ok;
   ok = test_select_edges(ctx) && ok;
   ok = test_kv_sparse(ctx) && ok;

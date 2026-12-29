@@ -160,7 +160,10 @@ impl ModelFamily {
                 supports_l2_state_offload: true,
             },
             Self::Hy41Flash => ModelCapabilities {
-                supports_dynamic_k: false,
+                // DFly MTP supports any k in 1..=DFLY_MAX_STEPS (7); adaptive K uses the
+                // standard [7, 3, 1] tiers and shrinks on sustained low draft acceptance
+                // (long-context / low-acceptance workloads), then recovers on high acceptance.
+                supports_dynamic_k: true,
                 supports_decode_lookahead: false,
                 uses_physical_kv_positions: false,
                 supports_decode_graph_with_rope_deltas: true,

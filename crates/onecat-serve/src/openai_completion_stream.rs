@@ -84,6 +84,7 @@ pub(crate) fn stream_completion_sse(
         cached_tokens: usize,
         completion_tokens: usize,
         span: ActiveRequestSpan,
+        wait_timer: crate::progress_timeout::StreamWaitTimer,
     }
 
     let init = SseCompState {
@@ -110,6 +111,7 @@ pub(crate) fn stream_completion_sse(
         cached_tokens: 0,
         completion_tokens: 0,
         span,
+        wait_timer: crate::progress_timeout::StreamWaitTimer::new(t_submit),
     };
 
     let sse_stream = stream::unfold(init, |mut st| async move {
@@ -120,14 +122,21 @@ pub(crate) fn stream_completion_sse(
             if st.sent_done {
                 return None;
             }
-            match crate::progress_timeout::next_token_with_progress(
-                &mut st.handle,
-                st.request_timeout,
-                || st.engine.step_progress_counter(),
-            )
-            .await
+            let signal_interval = st
+                .first_tok_t
+                .is_none()
+                .then_some(crate::progress_timeout::WAITING_SIGNAL_INTERVAL);
+            match st
+                .wait_timer
+                .next_token(
+                    &mut st.handle,
+                    st.request_timeout,
+                    || st.engine.step_progress_counter(),
+                    signal_interval,
+                )
+                .await
             {
-                Ok(Some(tok)) => {
+                crate::progress_timeout::TokenWaitEvent::Token(Some(tok)) => {
                     let now = Instant::now();
                     match st.last_tok_t {
                         None => {
@@ -251,7 +260,7 @@ pub(crate) fn stream_completion_sse(
                         st.sent_done = true;
                     }
                 }
-                Ok(None) => {
+                crate::progress_timeout::TokenWaitEvent::Token(None) => {
                     st.span
                         .record_tokens(st.prompt_tokens, st.completion_tokens);
                     st.guard
@@ -269,7 +278,7 @@ pub(crate) fn stream_completion_sse(
                     st.pending.push_back(Event::default().data("[DONE]"));
                     st.sent_done = true;
                 }
-                Err(_) => {
+                crate::progress_timeout::TokenWaitEvent::Timeout => {
                     st.handle.cancel();
                     st.span
                         .record_tokens(st.prompt_tokens, st.completion_tokens);
@@ -287,6 +296,22 @@ pub(crate) fn stream_completion_sse(
                     st.pending.push_back(Event::default().data(err));
                     st.pending.push_back(Event::default().data("[DONE]"));
                     st.sent_done = true;
+                }
+                crate::progress_timeout::TokenWaitEvent::Waiting => {
+                    let stats = st.engine.stats();
+                    let payload = json!({
+                        "id": st.req_id,
+                        "object": "text_completion",
+                        "created": st.created,
+                        "model": st.model,
+                        "choices": [],
+                        "waiting": true,
+                        "elapsed_ms": st.t_submit.elapsed().as_millis() as u64,
+                        "waiting_reqs": stats.waiting_reqs,
+                        "running_reqs": stats.running_reqs,
+                    })
+                    .to_string();
+                    return Some((Ok::<Event, Infallible>(Event::default().data(payload)), st));
                 }
             }
         }

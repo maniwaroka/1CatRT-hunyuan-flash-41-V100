@@ -96,6 +96,7 @@ impl ContinuousScheduler {
             {
                 for s in out_state_slots {
                     self.free_gdn_slots.push_back(s);
+                    self.pending_released_gdn_slots.push(s);
                 }
                 return None;
             }
@@ -106,6 +107,7 @@ impl ContinuousScheduler {
                 let Some(slot) = self.free_gdn_slots.pop_front() else {
                     for s in out_state_slots {
                         self.free_gdn_slots.push_back(s);
+                        self.pending_released_gdn_slots.push(s);
                     }
                     return None;
                 };
@@ -263,6 +265,7 @@ impl ContinuousScheduler {
             seeds,
             all_pure_greedy,
             released_gdn_slots: self.take_released_gdn_slots(),
+            active_seq_ids: self.running.iter().map(|s| s.req.id).collect(),
             tail_saves: self.take_tail_saves(),
             hicache_evict_ops,
             hicache_prefetch_ops,
@@ -937,6 +940,7 @@ impl ContinuousScheduler {
             else {
                 for &slot in cand_slice {
                     self.free_gdn_slots.push_back(slot);
+                    self.pending_released_gdn_slots.push(slot);
                     stats.freed_gdn_slots = true;
                 }
                 continue;
@@ -1021,6 +1025,8 @@ impl ContinuousScheduler {
             let _ = seq_id;
 
             self.free_gdn_slots.push_back(scheduled.old_gdn_slots[i]);
+            self.pending_released_gdn_slots
+                .push(scheduled.old_gdn_slots[i]);
             stats.freed_gdn_slots = true;
             let held_src = self.record_mtp_decode_frontier(
                 seq_idx,
@@ -1034,6 +1040,7 @@ impl ContinuousScheduler {
             for (t, &slot) in cand_slice.iter().enumerate() {
                 if t != j && Some(slot) != held_src {
                     self.free_gdn_slots.push_back(slot);
+                    self.pending_released_gdn_slots.push(slot);
                     stats.freed_gdn_slots = true;
                 }
             }
@@ -1144,6 +1151,7 @@ impl ContinuousScheduler {
             else {
                 for &slot in cand_slice {
                     self.free_gdn_slots.push_back(slot);
+                    self.pending_released_gdn_slots.push(slot);
                     stats.freed_gdn_slots = true;
                 }
                 continue;
@@ -1228,6 +1236,8 @@ impl ContinuousScheduler {
             };
 
             self.free_gdn_slots.push_back(scheduled.old_gdn_slots[i]);
+            self.pending_released_gdn_slots
+                .push(scheduled.old_gdn_slots[i]);
             stats.freed_gdn_slots = true;
             let held_src = self.record_mtp_decode_frontier(
                 seq_idx,
@@ -1241,6 +1251,7 @@ impl ContinuousScheduler {
             for (t, &slot) in cand_slice.iter().enumerate() {
                 if t != j && Some(slot) != held_src {
                     self.free_gdn_slots.push_back(slot);
+                    self.pending_released_gdn_slots.push(slot);
                     stats.freed_gdn_slots = true;
                 }
             }

@@ -546,6 +546,7 @@ pub(crate) fn stream_chat_sse(
         completion_tokens: usize,
         prompt_tokens: usize,
         span: ActiveRequestSpan,
+        wait_timer: crate::progress_timeout::StreamWaitTimer,
     }
 
     let init = SseChatState {
@@ -563,6 +564,7 @@ pub(crate) fn stream_chat_sse(
         completion_tokens: 0,
         prompt_tokens: meta.prompt_len,
         span: meta.span,
+        wait_timer: crate::progress_timeout::StreamWaitTimer::new(meta.t_submit),
     };
 
     let sse_stream = stream::unfold(init, |mut st| async move {
@@ -573,14 +575,21 @@ pub(crate) fn stream_chat_sse(
             if st.sent_done {
                 return None;
             }
-            match crate::progress_timeout::next_token_with_progress(
-                &mut st.handle,
-                st.request_timeout,
-                || st.engine.step_progress_counter(),
-            )
-            .await
+            let signal_interval = st
+                .first_tok_t
+                .is_none()
+                .then_some(crate::progress_timeout::WAITING_SIGNAL_INTERVAL);
+            match st
+                .wait_timer
+                .next_token(
+                    &mut st.handle,
+                    st.request_timeout,
+                    || st.engine.step_progress_counter(),
+                    signal_interval,
+                )
+                .await
             {
-                Ok(Some(tok)) => {
+                crate::progress_timeout::TokenWaitEvent::Token(Some(tok)) => {
                     let now = Instant::now();
                     match st.last_tok_t {
                         None => {
@@ -664,7 +673,7 @@ pub(crate) fn stream_chat_sse(
                         st.sent_done = true;
                     }
                 }
-                Ok(None) => {
+                crate::progress_timeout::TokenWaitEvent::Token(None) => {
                     for payload in st.driver.finish_eof() {
                         st.pending.push_back(Event::default().data(payload));
                     }
@@ -677,7 +686,7 @@ pub(crate) fn stream_chat_sse(
                     st.pending.push_back(Event::default().data("[DONE]"));
                     st.sent_done = true;
                 }
-                Err(_) => {
+                crate::progress_timeout::TokenWaitEvent::Timeout => {
                     st.handle.cancel();
                     for payload in st
                         .driver
@@ -693,6 +702,22 @@ pub(crate) fn stream_chat_sse(
                     st.guard.mark_err();
                     st.pending.push_back(Event::default().data("[DONE]"));
                     st.sent_done = true;
+                }
+                crate::progress_timeout::TokenWaitEvent::Waiting => {
+                    let stats = st.engine.stats();
+                    let payload = json!({
+                        "id": st.driver.req_id,
+                        "object": "chat.completion.chunk",
+                        "created": st.driver.created,
+                        "model": st.driver.model,
+                        "choices": [],
+                        "waiting": true,
+                        "elapsed_ms": st.t_submit.elapsed().as_millis() as u64,
+                        "waiting_reqs": stats.waiting_reqs,
+                        "running_reqs": stats.running_reqs,
+                    })
+                    .to_string();
+                    return Some((Ok::<Event, Infallible>(Event::default().data(payload)), st));
                 }
             }
         }

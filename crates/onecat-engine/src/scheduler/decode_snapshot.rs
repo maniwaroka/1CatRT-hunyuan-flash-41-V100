@@ -78,6 +78,23 @@ impl ContinuousScheduler {
         Some(slot)
     }
 
+    /// Throttles rolling decode-frontier snapshots at long context. A checkpoint copies the
+    /// full 12-layer IndexPool state for the whole prefix (~0.75 KiB per context token: about
+    /// 200 MiB at 262K); saving at every 16-token block boundary costs ~5 ms/token there. Keep
+    /// the original every-block cadence for short contexts, and scale the spacing with context
+    /// so snapshot copy overhead stays amortized (512-token interval at 256K, ~160 tokens at
+    /// 80K). The latest aligned boundary before a turn ends is still what next-turn prefix
+    /// reuse uses.
+    #[inline]
+    fn decode_frontier_should_save(&self, kv_len: usize) -> bool {
+        let bs = self.kv_pool.block_size();
+        if bs == 0 || kv_len == 0 {
+            return false;
+        }
+        let gap_blocks = (kv_len / (512 * bs)).max(1);
+        (kv_len / bs).is_multiple_of(gap_blocks)
+    }
+
     /// Plans an inline post-forward `save_gdn_copies` snapshot during standard 1-token decode
     /// (`build_decode_step`) whenever `new_kv_len` lands on a `block_size` boundary past the prompt.
     pub(super) fn plan_decode_step_frontier_save(
@@ -90,7 +107,7 @@ impl ContinuousScheduler {
             return;
         }
         let bs = self.kv_pool.block_size();
-        if bs == 0 || !new_kv_len.is_multiple_of(bs) {
+        if bs == 0 || !new_kv_len.is_multiple_of(bs) || !self.decode_frontier_should_save(new_kv_len) {
             return;
         }
         let seq = &self.running[seq_idx];
@@ -143,6 +160,9 @@ impl ContinuousScheduler {
             return None;
         }
         let boundary = (new_kv_len / bs) * bs;
+        if boundary == 0 || !self.decode_frontier_should_save(boundary) {
+            return None;
+        }
         let prompt_len = self.running[seq_idx].req.prompt_tokens.len();
         if boundary <= old_kv_len || boundary < prompt_len.saturating_add(bs) {
             return None;
@@ -329,6 +349,7 @@ impl ContinuousScheduler {
                     self.release_gdn_slot(src);
                 } else {
                     self.free_gdn_slots.push_back(src);
+                    self.pending_released_gdn_slots.push(src);
                 }
             } else {
                 idx += 1;
@@ -361,6 +382,7 @@ impl ContinuousScheduler {
                     self.release_gdn_slot(slot);
                 } else {
                     self.free_gdn_slots.push_back(slot);
+                    self.pending_released_gdn_slots.push(slot);
                 }
             }
         }

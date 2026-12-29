@@ -9282,6 +9282,32 @@ impl Default for OnecatHy41IndexerScoreFusedDesc {
 
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct OnecatHy41IndexerScoreHmmaDesc {
+    pub q: *const c_void,
+    pub keys: *const c_void,
+    pub hw: *const f32,
+    pub scores: *mut f32,
+    pub num_queries: i32,
+    pub n_pools: i32,
+    pub hw_scale: f32,
+}
+
+impl Default for OnecatHy41IndexerScoreHmmaDesc {
+    fn default() -> Self {
+        Self {
+            q: std::ptr::null(),
+            keys: std::ptr::null(),
+            hw: std::ptr::null(),
+            scores: std::ptr::null_mut(),
+            num_queries: 0,
+            n_pools: 0,
+            hw_scale: 0.0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct OnecatHy41IndexerSelectDesc {
     pub scores: *const f32,
     pub positions: *const i32,
@@ -9454,6 +9480,10 @@ crate::onecat_ffi_dispatch! {
     ) -> OnecatStatus;
     pub fn onecat_hy41_indexer_score_fused_fp32(
         desc: *const OnecatHy41IndexerScoreFusedDesc,
+        stream: OnecatStream,
+    ) -> OnecatStatus;
+    pub fn onecat_hy41_indexer_score_hmma_fp16(
+        desc: *const OnecatHy41IndexerScoreHmmaDesc,
         stream: OnecatStream,
     ) -> OnecatStatus;
     pub fn onecat_hy41_indexer_select_fp16(

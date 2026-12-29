@@ -163,9 +163,8 @@ impl Hy41FlashRank {
         let Some(hk) = self.bufs.host_kv.as_ref() else {
             return Ok(false);
         };
-        if !hk.is_overflow_active() {
-            return Ok(false);
-        }
+        // Host-KV pages are authoritative and updated on every scatter (fast path included),
+        // so background L3 export can read them without a GPU export/sync.
         if block_id < 0 {
             bail!("Hy4.1 L3 host visit: negative block {block_id}");
         }
@@ -342,7 +341,7 @@ impl Hy41FlashRank {
 
     #[inline]
     pub(super) fn l3_state_bytes_for_tokens_impl(&self, token_count: usize) -> usize {
-        if self.indexer_state.is_none() {
+        if !self.indexer_enabled() {
             return 0;
         }
         hy41_l3_state_bytes(token_count)

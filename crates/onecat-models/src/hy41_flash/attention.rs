@@ -72,8 +72,25 @@ impl Hy41FlashRank {
 
         // 1b. M1.5 IndexPool: advance the persistent pool/tail state for this DSA layer on every
         // forward (even while seq_len <= 2048) so chunk 2 / decode beyond 2048 has full history.
+        // Each sequence owns a separate bank; process its contiguous token segment.
+        let meta = self.step_meta.clone();
+        let num_seqs = meta.num_seqs;
         if indexer {
-            self.indexer_pool_update(sess, il, num_tokens as usize, d_normed, stream)?;
+            for s in 0..num_seqs {
+                let q_start = meta.query_start_loc[s] as usize;
+                let q_len = (meta.query_start_loc[s + 1] - meta.query_start_loc[s]) as usize;
+                if q_len > 0 {
+                    self.indexer_pool_update(
+                        sess,
+                        il,
+                        s,
+                        q_start,
+                        q_len,
+                        d_normed,
+                        stream,
+                    )?;
+                }
+            }
         }
 
         // 2. q_a_proj -> rmsnorm(q_a_layernorm) -> q_b_proj -> RoPE(tail64).
@@ -266,13 +283,12 @@ impl Hy41FlashRank {
         )?;
 
         // 5. Per-sequence attention over the gathered history.
-        let meta = self.step_meta.clone();
-        let num_seqs = meta.num_seqs;
         let q_start_loc = &meta.query_start_loc;
         let seq_lens = &meta.seq_lens;
         let d_block_table = DevicePtr::from_buf(&self.bufs.d_block_table_padded);
         let q_head_stride = (local_heads * HY41_QK_HEAD) as usize;
         let gate_stride = q_head_stride;
+        let mut dfly_selected_seq_mask = 0u32;
         for s in 0..num_seqs {
             let q_start = q_start_loc[s] as usize;
             let q_len = (q_start_loc[s + 1] - q_start_loc[s]) as i32;
@@ -285,8 +301,18 @@ impl Hy41FlashRank {
 
             if indexer && (seq_len as usize) > HY41_DSA_CAUSAL_LIMIT {
                 // ---- M1.5 compressed IndexPool sparse DSA path (seq_len > 2048) ----
-                self.indexer_select(sess, il, num_tokens as usize, d_normed, stream)?;
-                self.dfly_capture_topk(il, num_tokens as usize, stream)?;
+                if s < 32 {
+                    dfly_selected_seq_mask |= 1u32 << s;
+                }
+                self.indexer_select(
+                    sess,
+                    il,
+                    s,
+                    q_start,
+                    q_len as usize,
+                    d_normed,
+                    stream,
+                )?;
                 let ib = self.bufs.indexer.as_ref().ok_or_else(|| {
                     anyhow::anyhow!("Hy4.1 M1.5 IndexPool buffers missing on DSA layer {il}")
                 })?;
@@ -299,7 +325,13 @@ impl Hy41FlashRank {
                         && seq_len >= super::dfly::dfly_verify_union_min_seq()
                         && self.dfly.is_some()
                     {
-                        self.dfly_verify_union_prepare(il, q_len as usize, bt_ptr, stream)?
+                        self.dfly_verify_union_prepare(
+                            il,
+                            q_len as usize,
+                            q_start,
+                            bt_ptr,
+                            stream,
+                        )?
                     } else {
                         None
                     };
@@ -310,7 +342,12 @@ impl Hy41FlashRank {
                             window: 0,
                             mask_mode: 2,
                             sel_idx: row_idx,
-                            sel_count: ib.d_idx_sel_count.as_ptr().cast::<i32>(),
+                            sel_count: ib
+                                .d_idx_sel_count
+                                .as_ptr()
+                                .cast::<u8>()
+                                .wrapping_add(q_start * 4)
+                                .cast(),
                             sel_stride: HY41_INDEX_MAX_SEL as i32,
                             q_positions: std::ptr::null(),
                             gathered: true,
@@ -323,8 +360,18 @@ impl Hy41FlashRank {
                             key_count: seq_len,
                             window: 0,
                             mask_mode: 2,
-                            sel_idx: ib.d_idx_sel.as_ptr().cast::<i32>(),
-                            sel_count: ib.d_idx_sel_count.as_ptr().cast::<i32>(),
+                            sel_idx: ib
+                                .d_idx_sel
+                                .as_ptr()
+                                .cast::<u8>()
+                                .wrapping_add(q_start * HY41_INDEX_MAX_SEL * 4)
+                                .cast::<i32>(),
+                            sel_count: ib
+                                .d_idx_sel_count
+                                .as_ptr()
+                                .cast::<u8>()
+                                .wrapping_add(q_start * 4)
+                                .cast(),
                             sel_stride: HY41_INDEX_MAX_SEL as i32,
                             q_positions: std::ptr::null(),
                             gathered: false,
@@ -333,14 +380,20 @@ impl Hy41FlashRank {
                 } else {
                     // Decode: gather only the selected latent rows compactly, then run the
                     // causal mask over the compact key buffer (q_positions=NULL -> all keys).
-                    let count = self.indexer_decode_sparse_gather(sess, il, stream)?;
+                    let count =
+                        self.indexer_decode_sparse_gather(sess, il, s, q_start, stream)?;
                     plan = AttnPlan {
                         k_pos_offset: 0,
                         key_count: count,
                         window: 0,
                         mask_mode: 2,
                         sel_idx: ib.d_idx_iota.as_ptr().cast::<i32>(),
-                        sel_count: ib.d_idx_sel_count.as_ptr().cast::<i32>(),
+                        sel_count: ib
+                            .d_idx_sel_count
+                            .as_ptr()
+                            .cast::<u8>()
+                            .wrapping_add(q_start * 4)
+                            .cast(),
                         sel_stride: HY41_INDEX_MAX_SEL as i32,
                         q_positions: std::ptr::null(),
                         gathered: true,
@@ -739,6 +792,14 @@ impl Hy41FlashRank {
                     stream,
                 )?;
             }
+        }
+        if indexer {
+            self.dfly_capture_topk(
+                il,
+                num_tokens as usize,
+                dfly_selected_seq_mask,
+                stream,
+            )?;
         }
 
         // 6. o_proj (row-parallel) -> TP all-reduce -> post_proj_norm

@@ -266,3 +266,100 @@ mod tests {
         assert_eq!(res, Err(()));
     }
 }
+
+/// Default interval between waiting/keepalive SSE events while a streaming request has not
+/// produced its first token yet (queued or long prefill).
+pub(crate) const WAITING_SIGNAL_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Result of polling a streaming generation handle with waiting-signal support.
+pub(crate) enum TokenWaitEvent {
+    Token(Option<TokenOutput>),
+    /// No progress for the request timeout and no wall-clock budget remaining.
+    Timeout,
+    /// Still waiting for the first token: emit a waiting signal and keep waiting. The timeout
+    /// / progress state is preserved across waiting events.
+    Waiting,
+}
+
+/// Progress-aware wait clock for streaming responses. Unlike `next_token_with_progress` it can
+/// be called repeatedly and retains its stall/progress state, so emitting periodic waiting
+/// signals never resets a real request timeout.
+pub(crate) struct StreamWaitTimer {
+    started_at: Instant,
+    stall_since: Instant,
+    last_progress: u64,
+    last_signal_at: Instant,
+}
+
+impl StreamWaitTimer {
+    pub(crate) fn new(started_at: Instant) -> Self {
+        let now = Instant::now();
+        Self {
+            started_at,
+            stall_since: now,
+            last_progress: 0,
+            last_signal_at: started_at.min(now),
+        }
+    }
+
+    /// Awaits the next token, returning `Waiting` whenever `signal_interval` elapses without a
+    /// token. `signal_interval = None` disables waiting signals (e.g. after the first token).
+    pub(crate) async fn next_token<P>(
+        &mut self,
+        handle: &mut GenerationHandle,
+        idle_timeout: Duration,
+        progress: P,
+        signal_interval: Option<Duration>,
+    ) -> TokenWaitEvent
+    where
+        P: Fn() -> u64,
+    {
+        let max_wall = idle_timeout.saturating_mul(6);
+        loop {
+            let idle_rem = idle_timeout.saturating_sub(self.stall_since.elapsed());
+            let wall_rem = max_wall.saturating_sub(self.started_at.elapsed());
+            if idle_rem.is_zero() || wall_rem.is_zero() {
+                return TokenWaitEvent::Timeout;
+            }
+            let signal_due = signal_interval
+                .map(|interval| self.last_signal_at.elapsed() >= interval)
+                .unwrap_or(false);
+            if signal_due {
+                // Poll the token channel once without waiting: a token that became ready wins
+                // over the waiting signal. `UnboundedReceiver::recv` is cancel-safe.
+                tokio::select! {
+                    biased;
+                    item = handle.next_token() => return TokenWaitEvent::Token(item),
+                    _ = tokio::time::sleep(Duration::ZERO) => {
+                        self.last_signal_at = Instant::now();
+                        return TokenWaitEvent::Waiting;
+                    }
+                }
+            }
+            let mut slice = PROGRESS_CHECK_SLICE.min(idle_rem).min(wall_rem);
+            if let Some(interval) = signal_interval {
+                slice = slice.min(interval.saturating_sub(self.last_signal_at.elapsed()));
+            }
+            if slice.is_zero() {
+                slice = Duration::from_millis(1);
+            }
+            tokio::select! {
+                biased;
+                item = handle.next_token() => {
+                    let now = Instant::now();
+                    self.stall_since = now;
+                    self.last_progress = progress();
+                    self.last_signal_at = now;
+                    return TokenWaitEvent::Token(item);
+                }
+                _ = tokio::time::sleep(slice) => {
+                    let cur = progress();
+                    if cur != self.last_progress {
+                        self.last_progress = cur;
+                        self.stall_since = Instant::now();
+                    }
+                }
+            }
+        }
+    }
+}

@@ -30,8 +30,8 @@ pub use hicache::{
 };
 pub use l3_nvme::{L3NvmeDemoteOp, L3NvmeKvCache, L3NvmeMetrics, L3NvmePromoteOp};
 pub use l3_disk::{
-    L3DiskCache, L3LoadPlan, L3PrefixMetrics, L3ResolvedEntry, L3SavePlan, L3StoreConfig,
-    L3WriteRequest, L3WriteReservation,
+    L3ChainState, L3DiskCache, L3LoadPlan, L3PrefixMetrics, L3ResolvedEntry, L3SavePlan,
+    L3StoreConfig, L3WriteRequest, L3WriteReservation,
 };
 pub use l3_format::{
     L3_DISK_FORMAT_VERSION, L3_DISK_FORMAT_VERSION_LEGACY, L3EntryMeta, L3_FLAG_KV_SHARED,

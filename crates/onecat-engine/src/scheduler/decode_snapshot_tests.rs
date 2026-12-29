@@ -378,3 +378,19 @@ fn decode_frontier_respects_l2_state_tier_and_demotes_cleanly() {
     assert_eq!(s.unit_eviction_stats().unit_evictions, 0);
     let _ = CheckpointTier::Endpoint;
 }
+
+#[test]
+fn decode_frontier_checkpoint_cadence_throttles_with_context_length() {
+    let s = make_scheduler(1, true);
+    // Short context: every block boundary stays eligible (original behavior).
+    assert!(s.decode_frontier_should_save(BLOCK));
+    assert!(s.decode_frontier_should_save(4096));
+    // 16K+: every 2 blocks (32 tokens); 262K: every 32 blocks (512 tokens).
+    assert!(s.decode_frontier_should_save(16384));
+    assert!(!s.decode_frontier_should_save(16384 + BLOCK));
+    assert!(s.decode_frontier_should_save(262144));
+    assert!(!s.decode_frontier_should_save(262144 + BLOCK));
+    assert!(!s.decode_frontier_should_save(262144 + 2 * BLOCK));
+    // A full 512-token interval later is eligible again (next aligned boundary).
+    assert!(s.decode_frontier_should_save(262144 + 512));
+}

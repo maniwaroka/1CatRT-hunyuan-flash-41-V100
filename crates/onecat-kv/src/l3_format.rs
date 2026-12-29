@@ -341,7 +341,9 @@ pub fn write_rank_sum(dir: &Path, rank: usize, sum: &L3RankSum) -> Result<()> {
     let csum = xxh64(&v, 0);
     v.extend_from_slice(&csum.to_le_bytes());
     let path = l3_sum_rank_path(dir, rank);
-    fs::write(&path, &v).with_context(|| format!("write {}", path.display()))
+    let tmp = dir.join(format!(".sum.r{rank}.tmp"));
+    fs::write(&tmp, &v).with_context(|| format!("write {}", tmp.display()))?;
+    fs::rename(&tmp, &path).with_context(|| format!("rename {}", path.display()))
 }
 
 /// Reads and validates one rank's `sum.r{rank}` summary (coordinator side).
@@ -518,4 +520,106 @@ pub(crate) fn read_index(root: &Path) -> Option<HashMap<u64, u64>> {
         map.insert(read_u64_le(&body[off..]), read_u64_le(&body[off + 8..]));
     }
     Some(map)
+}
+
+/// Chain manifest file inside an entry directory (state-only checkpoints bundled with the
+/// parent endpoint KV copy). Binary layout: magic u64, count u64, 7 u64 words per boundary,
+/// trailing xxh64 over all preceding bytes.
+pub const L3_CHAIN_MANIFEST_FILE: &str = "chain.bin";
+/// Concatenated IndexPool state blobs referenced by the chain manifest.
+pub const L3_CHAIN_STATES_FILE: &str = "chain_states.bin";
+pub const L3_CHAIN_MAGIC: u64 = 0x4C33_4348_4149_4E01;
+
+/// One chain boundary stored alongside a parent endpoint entry: its block hash, token count,
+/// state blob location/checksum, and the checksum of the KV prefix `[0..n_blocks)` in the
+/// parent `kv.r0.bin` file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct L3ChainBoundary {
+    pub hash: u64,
+    pub token_count: u64,
+    pub n_blocks: u64,
+    pub state_offset: u64,
+    pub state_len: u64,
+    pub state_hash: u64,
+    pub kv_prefix_hash: u64,
+}
+
+const L3_CHAIN_WORDS_PER_RECORD: usize = 7;
+
+pub fn encode_chain_manifest(records: &[L3ChainBoundary]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(24 + records.len() * L3_CHAIN_WORDS_PER_RECORD * 8);
+    v.extend_from_slice(&L3_CHAIN_MAGIC.to_le_bytes());
+    v.extend_from_slice(&(records.len() as u64).to_le_bytes());
+    for r in records {
+        for w in [
+            r.hash,
+            r.token_count,
+            r.n_blocks,
+            r.state_offset,
+            r.state_len,
+            r.state_hash,
+            r.kv_prefix_hash,
+        ] {
+            v.extend_from_slice(&w.to_le_bytes());
+        }
+    }
+    let csum = xxh64(&v, 0);
+    v.extend_from_slice(&csum.to_le_bytes());
+    v
+}
+
+pub fn read_chain_manifest(dir: &Path) -> Result<Vec<L3ChainBoundary>> {
+    let p = dir.join(L3_CHAIN_MANIFEST_FILE);
+    let v = fs::read(&p).with_context(|| format!("read chain manifest {}", p.display()))?;
+    decode_chain_manifest(&v).with_context(|| format!("decode chain manifest {}", p.display()))
+}
+
+pub fn decode_chain_manifest(v: &[u8]) -> Result<Vec<L3ChainBoundary>> {
+    if v.len() < 24 || (v.len() - 24) % (L3_CHAIN_WORDS_PER_RECORD * 8) != 0 {
+        bail!("L3 chain manifest: invalid length {}", v.len());
+    }
+    let body = &v[..v.len() - 8];
+    if read_u64_le(body) != L3_CHAIN_MAGIC {
+        bail!("L3 chain manifest: bad magic");
+    }
+    if xxh64(body, 0) != read_u64_le(&v[v.len() - 8..]) {
+        bail!("L3 chain manifest: checksum mismatch");
+    }
+    let n = read_u64_le(&body[8..16]) as usize;
+    if n != (body.len() - 16) / (L3_CHAIN_WORDS_PER_RECORD * 8) {
+        bail!("L3 chain manifest: count {n} does not match length");
+    }
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let off = 16 + i * L3_CHAIN_WORDS_PER_RECORD * 8;
+        let w = |i: usize| read_u64_le(&body[off + i * 8..off + i * 8 + 8]);
+        out.push(L3ChainBoundary {
+            hash: w(0),
+            token_count: w(1),
+            n_blocks: w(2),
+            state_offset: w(3),
+            state_len: w(4),
+            state_hash: w(5),
+            kv_prefix_hash: w(6),
+        });
+    }
+    Ok(out)
+}
+
+/// Streaming xxh64 over the first `limit` bytes of `path`.
+pub fn hash_file_prefix(path: &Path, limit: u64) -> Result<(u64, u64)> {
+    let mut f = File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let mut h = Xxh64::new(0);
+    let mut buf = vec![0u8; 1 << 20];
+    let mut total = 0u64;
+    while total < limit {
+        let want = ((limit - total) as usize).min(buf.len());
+        let n = f.read(&mut buf[..want])?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        total += n as u64;
+    }
+    Ok((total, h.finish()))
 }

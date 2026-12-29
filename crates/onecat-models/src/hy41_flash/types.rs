@@ -383,6 +383,7 @@ pub fn indexer_tile_rows(t_cap: usize) -> usize {
 /// Validates a single-sequence step against the persistent IndexPool state and plans the
 /// pool/tail update. Resets state on a fresh prompt (`positions[0] == 0`); bails clear on
 /// multi-sequence steps, non-contiguous positions, or prefix-cache/state mismatches.
+#[allow(dead_code)]
 pub fn plan_indexer_step(
     positions: &[i32],
     num_seqs: usize,
@@ -394,6 +395,15 @@ pub fn plan_indexer_step(
              run with --max-concurrency 1 when --max-context > 2048"
         );
     }
+    plan_indexer_segment(positions, state)
+}
+
+/// Plans one contiguous sequence segment (one sequence's rows in a possibly multi-sequence
+/// step) against that sequence's persistent IndexPool state.
+pub fn plan_indexer_segment(
+    positions: &[i32],
+    state: &IndexerState,
+) -> anyhow::Result<IndexerStepPlan> {
     if positions.is_empty() {
         bail!("Hy4.1 M1.5 IndexPool: empty step positions");
     }

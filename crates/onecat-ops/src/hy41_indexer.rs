@@ -7,7 +7,8 @@
 use anyhow::Result;
 use onecat_sys::ffi::{
     OnecatHy41DflyUnionDesc, OnecatHy41IndexerPoolDesc, OnecatHy41IndexerScoreDesc,
-    OnecatHy41IndexerScoreFusedDesc, OnecatHy41IndexerSelectDesc,
+    OnecatHy41IndexerScoreFusedDesc, OnecatHy41IndexerScoreHmmaDesc,
+    OnecatHy41IndexerSelectDesc,
     OnecatHy41KvGatherSparseDesc, OnecatStream,
 };
 use onecat_sys::{check, ffi};
@@ -33,6 +34,15 @@ pub fn indexer_score_fused_fp32(
     stream: OnecatStream,
 ) -> Result<()> {
     check(unsafe { ffi::onecat_hy41_indexer_score_fused_fp32(desc, stream) })?;
+    Ok(())
+}
+
+#[inline]
+pub fn indexer_score_hmma_fp16(
+    desc: &OnecatHy41IndexerScoreHmmaDesc,
+    stream: OnecatStream,
+) -> Result<()> {
+    check(unsafe { ffi::onecat_hy41_indexer_score_hmma_fp16(desc, stream) })?;
     Ok(())
 }
 

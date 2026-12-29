@@ -236,6 +236,12 @@ pub trait ModelRunner: Send {
     /// logical active slots back to the decoupled physical GDN pool.
     fn release_gdn_slots(&mut self, _slots: &[i32]) {}
 
+    /// Declares the stable request IDs of the next step's sequences (aligned with
+    /// `StepInput.state_slots`) and of every currently active running sequence. Runners that
+    /// key per-request device state (e.g. Hy4.1 IndexPool banks) can use these to bind state
+    /// and reclaim entries of finished requests exactly, independent of rotating GDN slots.
+    fn set_active_seqs(&mut self, _seq_ids: &[u64], _active_seq_ids: &[u64]) {}
+
     /// Active acceleration profile resolved for this model runner.
     fn accel_profile(&self) -> Option<&AccelerationProfile> {
         None

@@ -193,12 +193,6 @@ impl Hy41IndexerPrefixCache {
 }
 
 impl Hy41FlashRank {
-    /// IndexPool host state that the next forward would continue from.
-    #[inline]
-    fn live_indexer_state(&self) -> IndexerState {
-        self.indexer_state.unwrap_or_default()
-    }
-
     /// Saves the IndexPool state as of `token_count` into engine prefix slot `dst_slot`.
     ///
     /// Rolling decode-frontier saves update the same slot by a few pools every block
@@ -212,6 +206,7 @@ impl Hy41FlashRank {
     pub(super) fn prefix_snapshot_save(
         &mut self,
         dst_slot: i32,
+        bank: usize,
         token_count: usize,
         stream: OnecatStream,
     ) -> Result<()> {
@@ -227,10 +222,12 @@ impl Hy41FlashRank {
             .ok_or_else(|| {
                 anyhow::anyhow!("Hy4.1 prefix snapshot slot {dst_slot} outside dedicated range")
             })?;
-        let state = self.live_indexer_state();
+        let state = *self.indexer_banks.get(bank).ok_or_else(|| {
+            anyhow::anyhow!("Hy4.1 prefix snapshot save: IndexPool bank {bank} out of range")
+        })?;
         let layers = HY41_DSA_LAYERS.len();
         let hd = HY41_INDEX_HEAD_DIM;
-        let (max_pools, layer_pool, layer_tail, pools_len, tails_len) = {
+        let (_max_pools, layer_pool, layer_tail, pools_len, tails_len) = {
             let ib = self.bufs.indexer.as_ref().ok_or_else(|| {
                 anyhow::anyhow!("Hy4.1 IndexPool buffers missing during prefix save")
             })?;
@@ -300,7 +297,8 @@ impl Hy41FlashRank {
                         for layer in 0..layers {
                             let src = DevicePtr::from_buf_offset(
                                 &ib.d_idx_pooled,
-                                (layer * max_pools + old_n_pools - k) * row_bytes,
+                                ib.pooled_layer_offset_bytes(bank, layer)
+                                    + (old_n_pools - k) * row_bytes,
                             );
                             let dst = &mut sample
                                 [layer * k * row_bytes..(layer + 1) * k * row_bytes];
@@ -376,7 +374,7 @@ impl Hy41FlashRank {
                 for layer in 0..layers {
                     let src = DevicePtr::from_buf_offset(
                         &ib.d_idx_pooled,
-                        (layer * max_pools + old_n_pools) * row_bytes,
+                        ib.pooled_layer_offset_bytes(bank, layer) + old_n_pools * row_bytes,
                     );
                     let off = layer * layer_pool + old_n_pools * row_bytes;
                     let dst = &mut pool_dst[off..off + new_pools * row_bytes];
@@ -409,7 +407,7 @@ impl Hy41FlashRank {
                     for layer in 0..layers {
                         let src = DevicePtr::from_buf_offset(
                             &ib.d_idx_pooled,
-                            layer * max_pools * hd * 2,
+                            ib.pooled_layer_offset_bytes(bank, layer),
                         );
                         let dst = &mut pools[layer * layer_pool..(layer + 1) * layer_pool];
                         ops_mem::memcpy_d2h_slice_async(dst, src, stream)?;
@@ -419,7 +417,7 @@ impl Hy41FlashRank {
                     for layer in 0..layers {
                         let src = DevicePtr::from_buf_offset(
                             &ib.d_idx_tail_ik,
-                            layer * HY41_INDEX_KPOOL * hd * 2,
+                            ib.tail_layer_offset_bytes(bank, layer),
                         );
                         let dst = &mut tails[layer * layer_tail..(layer + 1) * layer_tail];
                         ops_mem::memcpy_d2h_slice_async(dst, src, stream)?;
@@ -448,8 +446,12 @@ impl Hy41FlashRank {
         &mut self,
         src_slot: i32,
         dst_active_slot: i32,
+        live_slots: &[i32],
         stream: OnecatStream,
     ) -> Result<()> {
+        // A freshly admitted sequence may land on a recycled slot that still carries a stale
+        // mapping; clear it before allocating a bank for the restored snapshot.
+        let bank = self.allocate_indexer_bank_for_restore(dst_active_slot, live_slots)?;
         let restored = {
             let cache = self.indexer_prefix.as_ref().ok_or_else(|| {
                 anyhow::anyhow!(
@@ -486,7 +488,7 @@ impl Hy41FlashRank {
                 if layer_pool > 0 {
                     let dst = DeviceMutPtr::from_buf_offset(
                         &ib.d_idx_pooled,
-                        layer * ib.max_pools * HY41_INDEX_HEAD_DIM * 2,
+                        ib.pooled_layer_offset_bytes(bank, layer),
                     );
                     ops_mem::memcpy_h2d_slice_async(
                         dst,
@@ -497,7 +499,7 @@ impl Hy41FlashRank {
                 if layer_tail > 0 {
                     let dst = DeviceMutPtr::from_buf_offset(
                         &ib.d_idx_tail_ik,
-                        layer * HY41_INDEX_KPOOL * HY41_INDEX_HEAD_DIM * 2,
+                        ib.tail_layer_offset_bytes(bank, layer),
                     );
                     ops_mem::memcpy_h2d_slice_async(
                         dst,
@@ -508,7 +510,10 @@ impl Hy41FlashRank {
             }
             snap.state()
         };
-        self.indexer_state = Some(restored);
+        if let Some(state) = self.indexer_banks.get_mut(bank) {
+            *state = restored;
+        }
+        self.mark_indexer_slot_fresh(dst_active_slot);
         if dst_active_slot >= 0 && (dst_active_slot as usize) < self.engram_hist.len() {
             self.engram_hist[dst_active_slot as usize] = [-1; 3];
         }

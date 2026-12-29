@@ -294,8 +294,14 @@ pub(super) fn coordinator_loop<T: TokenizerDecode + 'static>(
 
             if !scheduler.has_work() {
                 seq_generated.clear();
+                // Commit background L3 writes as soon as their final sum marker appears; this
+                // keeps the hot prefix visible to the next request without blocking TTFT.
+                let had_pending_l3 = !scheduler.pending_l3_commits.is_empty();
+                if had_pending_l3 {
+                    scheduler.drain_pending_l3_commits();
+                }
                 shared.update_busy_state(scheduler.has_active_lane_jobs());
-                if metrics.dirty {
+                if metrics.dirty || had_pending_l3 {
                     metrics.publish(&shared, &scheduler, mtp_steps);
                 }
                 let mut inc = shared.incoming.lock();

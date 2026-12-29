@@ -378,6 +378,8 @@ pub(super) fn dispatch_work(
             let step_tokens = inp.num_tokens.max(0) as usize;
             let dispatch = Arc::new(StepDispatch {
                 input: scheduled.input.clone(),
+                seq_ids: scheduled.seqs.iter().map(|s| s.seq_id).collect(),
+                active_seq_ids: scheduled.active_seq_ids.clone(),
                 next_tokens: scheduled.next_tokens.clone(),
                 graph_bucket,
                 lookahead,
@@ -467,6 +469,8 @@ pub(super) fn dispatch_work(
             };
             let dispatch = Arc::new(MtpRoundDispatch {
                 round: round_for_workers,
+                seq_ids: scheduled_mtp.seq_ids.clone(),
+                active_seq_ids: scheduled_mtp.active_seq_ids.clone(),
                 bucket: mtp_bucket,
                 sampling: std::mem::take(&mut scheduled_mtp.sampling),
                 penalty_csr: scheduled_mtp.penalty_csr.take(),

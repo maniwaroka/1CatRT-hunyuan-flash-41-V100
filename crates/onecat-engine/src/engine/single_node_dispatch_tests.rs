@@ -139,6 +139,8 @@ fn mtp_round_dispatch_drop_recycles_large_block_table_once_last_arc_drops() {
             rope_pos_deltas: Vec::new(),
             draft_sampling: Vec::new(),
         },
+        seq_ids: Vec::new(),
+        active_seq_ids: Vec::new(),
         bucket: Some(1),
         sampling: Vec::new(),
         penalty_csr: None,

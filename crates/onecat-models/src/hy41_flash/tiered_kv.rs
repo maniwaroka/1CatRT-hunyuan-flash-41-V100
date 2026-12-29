@@ -545,6 +545,30 @@ impl Hy41HostKv {
         Ok(HY41_LAYERS * layer_bytes)
     }
 
+
+    /// Stores a prefix page into the authoritative Host-KV pages for `block_id` without
+    /// clearing the hot mirror (used after a Fast Path L3 H2D restore so subsequent background
+    /// L3 exports can read the authoritative host bytes).
+    pub fn store_prefix_page_to_host(
+        &self,
+        src_host_buf: HostPtr,
+        block_id: usize,
+        block_size: usize,
+    ) -> Result<usize> {
+        let layer_bytes = block_size * hy41_host_row_bytes(self.kv_fp8, self.kv_hq8);
+        if block_size != self.block_size || block_id >= self.total_virtual_blocks {
+            bail!(
+                "Hy41HostKv::store_prefix_page_to_host: invalid block {block_id} or block_size {block_size}"
+            );
+        }
+        let dst_off = block_id * layer_bytes;
+        for (li, layer_buf) in self.host_slab.host_layers.iter().enumerate() {
+            let dst = layer_buf.as_host_mut_ptr().byte_add(dst_off);
+            let src = src_host_buf.byte_add(li * layer_bytes);
+            dst.copy_nonoverlapping::<u8>(src, layer_bytes);
+        }
+        Ok(HY41_LAYERS * layer_bytes)
+    }
 }
 
 /// Reads a block from the GPU hot layer slice into an external prefix page (Fast Path

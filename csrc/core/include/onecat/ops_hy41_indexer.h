@@ -68,6 +68,27 @@ typedef struct OnecatHy41IndexerScoreFusedDesc {
 OnecatStatus onecat_hy41_indexer_score_fused_fp32(
     const OnecatHy41IndexerScoreFusedDesc* desc, OnecatStream stream);
 
+// Fused H=16 FP16 HMMA884 score GEMM + weighted ReLU head reduction.
+// q: [num_queries, 16, 128] FP16 (roped indexer queries iq)
+// keys: [n_pools, 128] FP16 (pooled keys for one DSA layer)
+// hw: [num_queries, 16] F32 raw head weights
+// scores[q,p] is overwritten with sum_{h=0..15}
+//   relu(q[q,h] . keys[p]) * hw[q,h] * hw_scale
+// No per-head [T,16,n_pools] FP32 temporary is produced; q and keys must be
+// 16-byte aligned.
+typedef struct OnecatHy41IndexerScoreHmmaDesc {
+  const void* q;        // [num_queries, 16, 128] FP16
+  const void* keys;     // [n_pools, 128] FP16
+  const float* hw;      // [num_queries, 16] F32
+  float* scores;        // [num_queries, n_pools] F32
+  int32_t num_queries;
+  int32_t n_pools;
+  float hw_scale;
+} OnecatHy41IndexerScoreHmmaDesc;
+
+OnecatStatus onecat_hy41_indexer_score_hmma_fp16(
+    const OnecatHy41IndexerScoreHmmaDesc* desc, OnecatStream stream);
+
 // ---- 3. Causal top-pool selection ----
 typedef struct OnecatHy41IndexerSelectDesc {
   const float* scores;       // [num_queries, n_pools] F32

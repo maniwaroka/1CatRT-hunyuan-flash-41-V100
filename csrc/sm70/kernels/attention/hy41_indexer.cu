@@ -7,6 +7,7 @@
 // All FP32 math, FP16 pooled output. Zero local-memory spills.
 // STRICT HYGIENE: Zero Torch / ATen / c10 / Python. Zero getenv().
 #include "kernels/common/core_common.cuh"
+#include "kernels/common/sm70_common.cuh"
 
 namespace {
 
@@ -361,6 +362,231 @@ __global__ __launch_bounds__(kSelThreads, 2) void hy41_indexer_select_kernel(
   const int32_t cnt = s_count;
   for (int32_t i = cnt + tid; i < max_sel; i += kSelThreads) out[i] = -1;
 }
+
+// Fused H=16 FP16 IndexPool scorer: scores[q,p] =
+//   sum_{h=0..15} relu(iq[q,h] . pooled[p]) * hw[q,h] * hw_scale
+// One CTA (256 threads) scores four query rows against 128 pooled keys using
+// HMMA884 m8n8k4 (FP16 inputs, FP32 accumulators), so the [T,16,n_pools] FP32
+// per-head temporary never leaves registers. K is loaded once per four query
+// rows and shared by the two 2-row warp groups.
+__global__ __launch_bounds__(256, 2) void hy41_indexer_score_hmma_kernel(
+    const half* __restrict__ q, const half* __restrict__ keys,
+    const float* __restrict__ hw, float* __restrict__ scores,
+    int32_t num_queries, int32_t n_pools, float hw_scale) {
+  constexpr int kH = 16;
+  constexpr int kD = 128;
+  constexpr int kKTile = 128;
+  constexpr int kLD = kD + 8;
+  constexpr int kHeadGroups = 2;
+  constexpr int kQsRows = 16;
+
+  __shared__ alignas(16) half ks[kKTile][kLD];
+  __shared__ union {
+    alignas(16) half qs[4][kQsRows][64];
+    float wscores[4][kHeadGroups][kKTile];
+  } s_u;
+
+  const int tid = static_cast<int>(threadIdx.x);
+  const int wid = tid >> 5;
+  const int lane = tid & 31;
+  const int token_pair = wid >> 2;      // 0 -> rows 0,1; 1 -> rows 2,3
+  const int local_wid = wid & 3;
+  const int wm = local_wid >> 1;        // head group (0..1)
+  const int wn = local_wid & 1;         // key half (0..1)
+  const int qp = (lane >> 2) & 3;
+  const int r = (lane & 3) + ((lane & 16) ? 4 : 0);
+  const int b_row = wn * 32 + qp * 8 + r;
+  const int q_row = wm * 8 + r;
+  const int q_swz = (q_row & 7) << 3;
+  const int row_a = (lane & 1) + ((lane & 16) ? 4 : 0);
+  const int col_a = (lane & 2);
+  const int j0 = wn * 32 + qp * 8 + col_a;
+  const int64_t col0 = static_cast<int64_t>(blockIdx.x) * kKTile;
+  const int32_t tok_base = static_cast<int32_t>(blockIdx.y) * 4;
+  const int32_t tok0 = tok_base + token_pair * 2;
+  const int32_t tok1 = tok0 + 1;
+  const int slot0 = token_pair * 2;
+  const int slot1 = slot0 + 1;
+  const bool lane_has_w = (wm < kHeadGroups) && ((wm * 8 + row_a) < kH);
+
+  // K tile: 128 pooled keys x 128 FP16 dims, zero-padded beyond n_pools.
+#pragma unroll
+  for (int u = 0; u < 4; ++u) {
+    const int i = tid + u * 256;
+    const int j = i >> 3;
+    const int c = (i & 7) << 4;
+    const int64_t gp = col0 + j;
+    uint4 v0 = make_uint4(0u, 0u, 0u, 0u);
+    uint4 v1 = make_uint4(0u, 0u, 0u, 0u);
+    if (gp < n_pools) {
+      const half* row = keys + static_cast<size_t>(gp) * kD + c;
+      v0 = __ldg(reinterpret_cast<const uint4*>(row));
+      v1 = __ldg(reinterpret_cast<const uint4*>(row + 8));
+    }
+    *reinterpret_cast<uint4*>(&ks[j][c]) = v0;
+    *reinterpret_cast<uint4*>(&ks[j][c + 8]) = v1;
+  }
+
+  // Q first half (dims 0..63) for four query rows into swizzled shared memory.
+  uint4 qn[2];
+#pragma unroll
+  for (int u = 0; u < 2; ++u) {
+    const int idx = tid + u * 256;
+    const int slot = idx >> 7;
+    const int h = (idx >> 3) & 15;
+    const int c = (idx & 7) << 3;
+    const int swz = c ^ ((h & 7) << 3);
+    const int32_t tok = tok_base + slot;
+    const half* row = (tok < num_queries)
+                          ? (q + static_cast<size_t>(tok) * kH * kD +
+                             static_cast<size_t>(h) * kD + c)
+                          : nullptr;
+    const uint4 v = row ? __ldg(reinterpret_cast<const uint4*>(row))
+                        : make_uint4(0u, 0u, 0u, 0u);
+    qn[u] = row ? __ldg(reinterpret_cast<const uint4*>(row + 64))
+                : make_uint4(0u, 0u, 0u, 0u);
+    *reinterpret_cast<uint4*>(&s_u.qs[slot][h][swz]) = v;
+  }
+  __syncthreads();
+
+  float c00[8] = {}, c01[8] = {}, c10[8] = {}, c11[8] = {};
+  if (wm < kHeadGroups) {
+#pragma unroll
+    for (int k = 0; k < 64; k += 8) {
+      const uint4 a0 = *reinterpret_cast<const uint4*>(
+          &s_u.qs[slot0][q_row][k ^ q_swz]);
+      const uint4 a1 = *reinterpret_cast<const uint4*>(
+          &s_u.qs[slot1][q_row][k ^ q_swz]);
+      const uint4 b0 = *reinterpret_cast<const uint4*>(&ks[b_row][k]);
+      const uint4 b1 = *reinterpret_cast<const uint4*>(&ks[b_row + 64][k]);
+      ONECAT_SM70_MMA_M8N8K4_F32(c00[0], c00[1], c00[2], c00[3], c00[4],
+                                 c00[5], c00[6], c00[7], a0.x, a0.y, b0.x,
+                                 b0.y);
+      ONECAT_SM70_MMA_M8N8K4_F32(c01[0], c01[1], c01[2], c01[3], c01[4],
+                                 c01[5], c01[6], c01[7], a0.x, a0.y, b1.x,
+                                 b1.y);
+      ONECAT_SM70_MMA_M8N8K4_F32(c10[0], c10[1], c10[2], c10[3], c10[4],
+                                 c10[5], c10[6], c10[7], a1.x, a1.y, b0.x,
+                                 b0.y);
+      ONECAT_SM70_MMA_M8N8K4_F32(c11[0], c11[1], c11[2], c11[3], c11[4],
+                                 c11[5], c11[6], c11[7], a1.x, a1.y, b1.x,
+                                 b1.y);
+      ONECAT_SM70_MMA_M8N8K4_F32(c00[0], c00[1], c00[2], c00[3], c00[4],
+                                 c00[5], c00[6], c00[7], a0.z, a0.w, b0.z,
+                                 b0.w);
+      ONECAT_SM70_MMA_M8N8K4_F32(c01[0], c01[1], c01[2], c01[3], c01[4],
+                                 c01[5], c01[6], c01[7], a0.z, a0.w, b1.z,
+                                 b1.w);
+      ONECAT_SM70_MMA_M8N8K4_F32(c10[0], c10[1], c10[2], c10[3], c10[4],
+                                 c10[5], c10[6], c10[7], a1.z, a1.w, b0.z,
+                                 b0.w);
+      ONECAT_SM70_MMA_M8N8K4_F32(c11[0], c11[1], c11[2], c11[3], c11[4],
+                                 c11[5], c11[6], c11[7], a1.z, a1.w, b1.z,
+                                 b1.w);
+    }
+  }
+  __syncthreads();
+#pragma unroll
+  for (int u = 0; u < 2; ++u) {
+    const int idx = tid + u * 256;
+    const int slot = idx >> 7;
+    const int h = (idx >> 3) & 15;
+    const int c = (idx & 7) << 3;
+    const int swz = c ^ ((h & 7) << 3);
+    *reinterpret_cast<uint4*>(&s_u.qs[slot][h][swz]) = qn[u];
+  }
+  __syncthreads();
+  if (wm < kHeadGroups) {
+#pragma unroll
+    for (int k = 0; k < 64; k += 8) {
+      const uint4 a0 = *reinterpret_cast<const uint4*>(
+          &s_u.qs[slot0][q_row][k ^ q_swz]);
+      const uint4 a1 = *reinterpret_cast<const uint4*>(
+          &s_u.qs[slot1][q_row][k ^ q_swz]);
+      const uint4 b0 =
+          *reinterpret_cast<const uint4*>(&ks[b_row][64 + k]);
+      const uint4 b1 =
+          *reinterpret_cast<const uint4*>(&ks[b_row + 64][64 + k]);
+      ONECAT_SM70_MMA_M8N8K4_F32(c00[0], c00[1], c00[2], c00[3], c00[4],
+                                 c00[5], c00[6], c00[7], a0.x, a0.y, b0.x,
+                                 b0.y);
+      ONECAT_SM70_MMA_M8N8K4_F32(c01[0], c01[1], c01[2], c01[3], c01[4],
+                                 c01[5], c01[6], c01[7], a0.x, a0.y, b1.x,
+                                 b1.y);
+      ONECAT_SM70_MMA_M8N8K4_F32(c10[0], c10[1], c10[2], c10[3], c10[4],
+                                 c10[5], c10[6], c10[7], a1.x, a1.y, b0.x,
+                                 b0.y);
+      ONECAT_SM70_MMA_M8N8K4_F32(c11[0], c11[1], c11[2], c11[3], c11[4],
+                                 c11[5], c11[6], c11[7], a1.x, a1.y, b1.x,
+                                 b1.y);
+      ONECAT_SM70_MMA_M8N8K4_F32(c00[0], c00[1], c00[2], c00[3], c00[4],
+                                 c00[5], c00[6], c00[7], a0.z, a0.w, b0.z,
+                                 b0.w);
+      ONECAT_SM70_MMA_M8N8K4_F32(c01[0], c01[1], c01[2], c01[3], c01[4],
+                                 c01[5], c01[6], c01[7], a0.z, a0.w, b1.z,
+                                 b1.w);
+      ONECAT_SM70_MMA_M8N8K4_F32(c10[0], c10[1], c10[2], c10[3], c10[4],
+                                 c10[5], c10[6], c10[7], a1.z, a1.w, b0.z,
+                                 b0.w);
+      ONECAT_SM70_MMA_M8N8K4_F32(c11[0], c11[1], c11[2], c11[3], c11[4],
+                                 c11[5], c11[6], c11[7], a1.z, a1.w, b1.z,
+                                 b1.w);
+    }
+  }
+  __syncthreads();
+
+  auto reduce_half = [&](int slot, int col_off, float w0, float w2,
+                         const float c[8]) {
+    float s0 = fmaxf(c[0], 0.0f) * w0 + fmaxf(c[2], 0.0f) * w2;
+    float s1 = fmaxf(c[1], 0.0f) * w0 + fmaxf(c[3], 0.0f) * w2;
+    float s4 = fmaxf(c[4], 0.0f) * w0 + fmaxf(c[6], 0.0f) * w2;
+    float s5 = fmaxf(c[5], 0.0f) * w0 + fmaxf(c[7], 0.0f) * w2;
+    s0 += __shfl_xor_sync(0xFFFFFFFFu, s0, 1);
+    s1 += __shfl_xor_sync(0xFFFFFFFFu, s1, 1);
+    s4 += __shfl_xor_sync(0xFFFFFFFFu, s4, 1);
+    s5 += __shfl_xor_sync(0xFFFFFFFFu, s5, 1);
+    s0 += __shfl_xor_sync(0xFFFFFFFFu, s0, 16);
+    s1 += __shfl_xor_sync(0xFFFFFFFFu, s1, 16);
+    s4 += __shfl_xor_sync(0xFFFFFFFFu, s4, 16);
+    s5 += __shfl_xor_sync(0xFFFFFFFFu, s5, 16);
+    if ((lane & 17) == 0) {
+      s_u.wscores[slot][wm][col_off + j0 + 0] = s0;
+      s_u.wscores[slot][wm][col_off + j0 + 1] = s1;
+      s_u.wscores[slot][wm][col_off + j0 + 4] = s4;
+      s_u.wscores[slot][wm][col_off + j0 + 5] = s5;
+    }
+  };
+  auto reduce_token = [&](int slot, int32_t tok_i, const float c_lo[8],
+                          const float c_hi[8]) {
+    float w0 = 0.0f, w2 = 0.0f;
+    if (lane_has_w && tok_i < num_queries) {
+      const float* hwr = hw + static_cast<size_t>(tok_i) * kH;
+      w0 = __ldg(hwr + wm * 8 + row_a) * hw_scale;
+      w2 = __ldg(hwr + wm * 8 + row_a + 2) * hw_scale;
+    }
+    reduce_half(slot, 0, w0, w2, c_lo);
+    reduce_half(slot, 64, w0, w2, c_hi);
+  };
+  if (wm < kHeadGroups) {
+    reduce_token(slot0, tok0, c00, c01);
+    reduce_token(slot1, tok1, c10, c11);
+  }
+  __syncthreads();
+
+  // 4 rows x 128 keys = 512 score elements; each of 256 threads writes two.
+#pragma unroll
+  for (int u = 0; u < 2; ++u) {
+    const int idx = tid + u * 256;
+    const int slot = idx >> 7;
+    const int j = idx & 127;
+    const int64_t gp = col0 + j;
+    const int32_t tok = tok_base + slot;
+    if (gp < n_pools && tok < num_queries) {
+      scores[static_cast<size_t>(tok) * n_pools + gp] =
+          s_u.wscores[slot][0][j] + s_u.wscores[slot][1][j];
+    }
+  }
+}
 }  // namespace
 
 extern "C" {
@@ -482,6 +708,48 @@ OnecatStatus onecat_hy41_indexer_score_fused_fp32(
       desc->tmp, desc->hw, desc->scores, desc->num_queries, desc->n_pools,
       desc->hw_scale);
   return check_kernel_launch("hy41_indexer_score_fused_kernel");
+}
+
+OnecatStatus onecat_hy41_indexer_score_hmma_fp16(
+    const OnecatHy41IndexerScoreHmmaDesc* desc, OnecatStream stream) {
+  if (desc == nullptr) {
+    onecat::detail::set_last_error(
+        "onecat_hy41_indexer_score_hmma_fp16: null desc");
+    return ONECAT_ERR_INVALID_ARG;
+  }
+  if (desc->num_queries < 0 || desc->n_pools < 0) {
+    onecat::detail::set_last_error(
+        "onecat_hy41_indexer_score_hmma_fp16: invalid dimensions");
+    return ONECAT_ERR_INVALID_ARG;
+  }
+  if (desc->num_queries == 0 || desc->n_pools == 0) return ONECAT_OK;
+  if (desc->q == nullptr || desc->keys == nullptr || desc->hw == nullptr ||
+      desc->scores == nullptr) {
+    onecat::detail::set_last_error(
+        "onecat_hy41_indexer_score_hmma_fp16: null pointer");
+    return ONECAT_ERR_INVALID_ARG;
+  }
+  if (((reinterpret_cast<uintptr_t>(desc->q) |
+        reinterpret_cast<uintptr_t>(desc->keys)) & 15u) != 0u) {
+    onecat::detail::set_last_error(
+        "onecat_hy41_indexer_score_hmma_fp16: q/keys must be 16B aligned");
+    return ONECAT_ERR_INVALID_ARG;
+  }
+  onecat::detail::ScopedDevice dev_guard(
+      onecat::detail::unwrap_stream_device(stream));
+  if (dev_guard.err != cudaSuccess) {
+    return onecat::detail::check_cuda(dev_guard.err,
+                                      "indexer_score_hmma");
+  }
+  const dim3 grid(
+      static_cast<unsigned>((desc->n_pools + 127) / 128),
+      static_cast<unsigned>((desc->num_queries + 3) / 4), 1u);
+  hy41_indexer_score_hmma_kernel<<<grid, 256, 0,
+                                   onecat::detail::unwrap_stream(stream)>>>(
+      static_cast<const half*>(desc->q),
+      static_cast<const half*>(desc->keys), desc->hw, desc->scores,
+      desc->num_queries, desc->n_pools, desc->hw_scale);
+  return check_kernel_launch("hy41_indexer_score_hmma_kernel");
 }
 
 OnecatStatus onecat_hy41_indexer_select_fp16(

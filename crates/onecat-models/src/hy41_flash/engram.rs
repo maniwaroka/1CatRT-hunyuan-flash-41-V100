@@ -10,6 +10,8 @@ use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
+use rayon::prelude::*;
+
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
@@ -367,43 +369,30 @@ impl EngramHost {
         }
         let n = rows.len();
         let mut out = vec![0u8; n * rb];
-        let workers = (n / 256).clamp(1, 16);
-        if workers <= 1 {
-            let mut buf = [0u8; HY41_ENGRAM_ROW_BYTES];
-            for (i, &row) in rows.iter().enumerate() {
-                let off = table.byte_off + (row - table.base_row) * rb as u64;
-                self.file
-                    .read_exact_at(&mut buf[..rb], off)
-                    .with_context(|| format!("Engram pread at byte offset {off}"))?;
-                out[i * rb..(i + 1) * rb].copy_from_slice(&buf[..rb]);
-            }
-        } else {
-            let rows_per = n.div_ceil(workers);
-            let base_row = table.base_row;
-            let table_off = table.byte_off;
-            let file = &self.file;
-            std::thread::scope(|scope| -> Result<()> {
-                let mut handles = Vec::with_capacity(workers);
-                for (w, out_chunk) in out.chunks_mut(rows_per * rb).enumerate() {
-                    let start = w * rows_per;
-                    let nw = out_chunk.len() / rb;
-                    let row_slice = &rows[start..start + nw];
-                    handles.push(scope.spawn(move || -> Result<()> {
-                        for (i, &row) in row_slice.iter().enumerate() {
-                            let off = table_off + (row - base_row) * rb as u64;
-                            file.read_exact_at(&mut out_chunk[i * rb..(i + 1) * rb], off)
-                                .with_context(|| format!("Engram pread at byte offset {off}"))?;
-                        }
-                        Ok(())
-                    }));
-                }
-                for h in handles {
-                    h.join()
-                        .map_err(|_| anyhow::anyhow!("Engram gather worker panicked"))??;
+        // Decode/MTP verify gathers only 16-128 rows per Engram layer; serial pread used to
+        // serialize 64-512 random reads and stall the step when the sidecar pages were cold.
+        // Fan out across the shared rayon pool (no per-call thread spawn, so warm short-context
+        // decode keeps its low latency).
+        if n == 0 {
+            return Ok((out, valid));
+        }
+        let chunk_rows = n.div_ceil(16).max(1);
+        let table_off = table.byte_off;
+        let base_row = table.base_row;
+        let file = &self.file;
+        out.par_chunks_mut(chunk_rows * rb)
+            .enumerate()
+            .try_for_each(|(chunk_idx, out_chunk)| -> Result<()> {
+                let start_row = chunk_idx * chunk_rows;
+                let nw = out_chunk.len() / rb;
+                for i in 0..nw {
+                    let row = rows[start_row + i];
+                    let off = table_off + (row - base_row) * rb as u64;
+                    file.read_exact_at(&mut out_chunk[i * rb..(i + 1) * rb], off)
+                        .with_context(|| format!("Engram pread at byte offset {off}"))?;
                 }
                 Ok(())
             })?;
-        }
         Ok((out, valid))
     }
 }

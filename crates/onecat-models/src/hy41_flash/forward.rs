@@ -181,29 +181,73 @@ impl Hy41FlashRank {
         let hidden = HY41_HIDDEN as i32;
         // DFly capture rows for this forward (verify rows or prefill logit rows).
         if self.dfly.is_some() {
-            self.dfly_begin_forward(logit_token_indices, num_tokens)?;
+            self.dfly_begin_forward(logit_token_indices, num_tokens, &meta.mtp_seq_slots)?;
         }
-        // 0a. M1.5 IndexPool guard/plan (only when `plan.max_context > 2048`). Resets state on a
-        // fresh prompt at position 0; bails on multi-seq steps, position gaps or prefix-cache hits.
-        let indexer_plan = if self.indexer_enabled() {
-            let state = self.indexer_state.ok_or_else(|| {
-                anyhow::anyhow!("Hy4.1 M1.5 IndexPool state missing while indexer buffers are active")
-            })?;
-            if meta.query_start_loc.len() != 2
+        if num_seqs > 1
+            && (meta.mrope_rope_stride > 0 || !meta.vision_inputs.is_empty())
+        {
+            bail!(
+                "Hy4.1 multimodal/MRoPE steps currently require a single sequence \
+                 (num_seqs={num_seqs}, mrope_stride={}, vision_inputs={})",
+                meta.mrope_rope_stride,
+                meta.vision_inputs.len()
+            );
+        }
+        // Multimodal requests are serialized by the scheduler, so a multi-sequence step is
+        // always text-only: drop any sticky VLM pooled-key MRoPE state left by an earlier turn.
+        if num_seqs > 1 && self.mrope_pool_active {
+            self.mrope_hist.clear();
+            self.mrope_pool_active = false;
+            self.mrope_pool_tab_len = 0;
+        }
+        // 0a. M1.5 IndexPool plan per sequence (only when `plan.max_context > 2048`). Each
+        // sequence has its own persistent bank; fresh prompts at position 0 reset that bank.
+        let mut indexer_plans = Vec::new();
+        if self.indexer_enabled() {
+            if meta.query_start_loc.len() != num_seqs + 1
                 || meta.query_start_loc[0] != 0
-                || meta.query_start_loc[1] != t
+                || meta.query_start_loc[num_seqs] != t
+                || meta.logical_positions.len() != num_tokens
             {
                 bail!(
-                    "Hy4.1 M1.5 IndexPool requires a single contiguous sequence (query_start_loc={:?}, num_tokens={t})",
+                    "Hy4.1 M1.5 IndexPool invalid step layout (query_start_loc={:?}, num_seqs={num_seqs}, num_tokens={t})",
                     meta.query_start_loc
                 );
             }
-            let plan = super::types::plan_indexer_step(&meta.logical_positions, meta.num_seqs, &state)?;
-            self.indexer_state = Some(plan.base);
-            Some(plan)
-        } else {
-            None
-        };
+            let mut used_banks = vec![false; self.indexer_banks.len()];
+            for s in 0..num_seqs {
+                let q0 = meta.query_start_loc[s] as usize;
+                let q1 = meta.query_start_loc[s + 1] as usize;
+                let slot = meta.state_slots.get(s).copied().unwrap_or(-1);
+                let bank = self.indexer_bank_for_slot(slot).ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "Hy4.1 M1.5 IndexPool: sequence {s} active slot {slot} has no bound bank"
+                    )
+                })?;
+                if used_banks[bank] {
+                    bail!(
+                        "Hy4.1 M1.5 IndexPool: two sequences in one step share bank {bank} (slots={:?})",
+                        meta.state_slots
+                    );
+                }
+                used_banks[bank] = true;
+                let plan = super::types::plan_indexer_segment(
+                    &meta.logical_positions[q0..q1],
+                    &self.indexer_banks[bank],
+                )
+                .map_err(|e| {
+                    anyhow::anyhow!(
+                        "{e} [seq={s} slot={slot} bank={bank} bank_state={:?} all_banks={:?} slot_banks={:?} bank_owners={:?}]",
+                        self.indexer_banks[bank],
+                        self.indexer_banks,
+                        self.indexer_slot_banks,
+                        self.indexer_bank_owners
+                    )
+                })?;
+                self.indexer_banks[bank] = plan.base;
+                indexer_plans.push((bank, plan));
+            }
+        }
         let ws = self.bufs.d_workspace_mut();
         let ws_bytes = self.bufs.d_workspace.len();
 
@@ -378,8 +422,8 @@ impl Hy41FlashRank {
             )?;
         }
         // Commit the IndexPool state only after the whole forward (including LM head) succeeded.
-        if let Some(plan) = indexer_plan {
-            self.indexer_state = Some(plan.new_state);
+        for (bank, plan) in indexer_plans {
+            self.indexer_banks[bank] = plan.new_state;
         }
         self.dfly_after_forward(stream)?;
         Ok(())

@@ -19,21 +19,22 @@
 
 use anyhow::{Result, bail};
 use onecat_ops::hy41_indexer::{
-    indexer_pool_fp16, indexer_score_fused_fp32, indexer_select_fp16,
+    indexer_pool_fp16, indexer_score_hmma_fp16, indexer_select_fp16,
 };
 use onecat_ops::mla::rope_apply_tail64_fp16;
 use onecat_ops::norm_hc::rms_norm_fp16;
 use onecat_ops::tensor::tensor_slice_copy_fp16;
 use onecat_ops::{
-    DeviceMutPtr, DevicePtr, OnecatGemmFp16Desc, OnecatHy41IndexerPoolDesc,
-    OnecatHy41IndexerScoreFusedDesc, OnecatHy41IndexerSelectDesc, OnecatRmsNormDesc,
-    OnecatRopeTailDesc, OnecatSliceCopyDesc, OnecatStream, Session,
+    DeviceMutPtr, DevicePtr, OnecatHy41IndexerPoolDesc, OnecatHy41IndexerScoreHmmaDesc,
+    OnecatHy41IndexerSelectDesc, OnecatRmsNormDesc, OnecatRopeTailDesc, OnecatSliceCopyDesc,
+    OnecatStream, Session,
 };
 
 use super::Hy41FlashRank;
 use super::types::{
-    HY41_DSA_LAYERS, HY41_INDEX_HEAD_DIM, HY41_INDEX_HEADS, HY41_INDEX_HW_SCALE,
-    HY41_INDEX_KPOOL, HY41_INDEX_MAX_SEL, HY41_INDEX_N_TOP_POOL, IndexerState, indexer_tile_rows,
+    HY41_DSA_LAYERS, HY41_HIDDEN, HY41_INDEX_HEAD_DIM, HY41_INDEX_HEADS, HY41_INDEX_HW_SCALE,
+    HY41_INDEX_KPOOL, HY41_INDEX_MAX_SEL, HY41_INDEX_N_TOP_POOL, HY41_INDEX_QR_DIM,
+    indexer_tile_rows,
 };
 
 /// Index of `layer` among the 12 DSA layers (`d_idx_pooled` / `d_idx_tail_ik` first axis).
@@ -47,8 +48,18 @@ pub(super) fn dsa_slot(layer: usize) -> usize {
 
 impl Hy41FlashRank {
     #[inline]
-    fn indexer_base_state(&self) -> IndexerState {
-        self.indexer_state.unwrap_or_default()
+    fn indexer_bank_for_seq(&self, seq_idx: usize) -> Result<usize> {
+        let slot = self
+            .step_meta
+            .state_slots
+            .get(seq_idx)
+            .copied()
+            .unwrap_or(-1);
+        self.indexer_bank_for_slot(slot).ok_or_else(|| {
+            anyhow::anyhow!(
+                "Hy4.1 IndexPool: sequence {seq_idx} active slot {slot} has no bound bank"
+            )
+        })
     }
 
     /// Advances the per-layer IndexPool state for the current chunk: normalizes the chunk's
@@ -62,12 +73,15 @@ impl Hy41FlashRank {
         &mut self,
         sess: &Session,
         il: usize,
+        seq_idx: usize,
+        q_start: usize,
         num_tokens: usize,
         d_normed: DevicePtr,
         stream: OnecatStream,
     ) -> Result<()> {
+        let bank = self.indexer_bank_for_seq(seq_idx)?;
         // DFly verify rollback snapshots: pre-chunk tail rows, then the chunk's normalized ik rows.
-        self.dfly_capture_pool_pre(il, stream)?;
+        self.dfly_capture_pool_pre(il, bank, seq_idx, stream)?;
         let ib = self
             .bufs
             .indexer
@@ -79,16 +93,19 @@ impl Hy41FlashRank {
             .ok_or_else(|| anyhow::anyhow!("IndexPool weights missing on DSA layer {il}"))?;
         let iw = *iw;
         let slot = dsa_slot(il);
-        let base = self.indexer_base_state();
+        let base = *self.indexer_banks.get(bank).ok_or_else(|| {
+            anyhow::anyhow!("Hy4.1 IndexPool: bank {bank} out of range for layer {il}")
+        })?;
         let t = num_tokens as i32;
         let ws = self.bufs.d_workspace_mut();
         let ws_bytes = self.bufs.d_workspace.len();
         let hd = HY41_INDEX_HEAD_DIM;
+        let d_normed_seq = d_normed.byte_add(q_start * HY41_HIDDEN * 2);
 
         // 1. ik_raw = cur @ token_key_projection^T -> rms_norm(token_key_norm) -> [T, 128].
         iw.token_key_proj.forward(
             sess,
-            d_normed,
+            d_normed_seq,
             DeviceMutPtr::from_buf(&ib.d_idx_ik_raw),
             t,
             ws,
@@ -107,7 +124,7 @@ impl Hy41FlashRank {
             },
             stream,
         )?;
-        self.dfly_capture_pool_ik(il, num_tokens, stream)?;
+        self.dfly_capture_pool_ik(il, seq_idx, num_tokens, stream)?;
 
         // 2. ext = [old tail rows (tail_count) ; current chunk ik rows (T)] -> [total, 128].
         let tail_count = base.tail_count;
@@ -122,7 +139,8 @@ impl Hy41FlashRank {
             );
         }
         let ext_stride = hd * 2;
-        let tail_base_off = slot * HY41_INDEX_KPOOL * ext_stride;
+        let tail_base_off = ib.tail_layer_offset_bytes(bank, slot);
+        let pooled_layer_off = ib.pooled_layer_offset_bytes(bank, slot);
         if tail_count > 0 {
             tensor_slice_copy_fp16(
                 &OnecatSliceCopyDesc {
@@ -156,7 +174,7 @@ impl Hy41FlashRank {
         // 3. Pooled keys for the G newly completed groups (RoPE position = 4*(n_pools+g)).
         if groups > 0 {
             let pool_start = base.n_pools;
-            let pooled_off = (slot * ib.max_pools + pool_start) * hd * 2;
+            let pooled_off = pooled_layer_off + pool_start * hd * 2;
             indexer_pool_fp16(
                 &OnecatHy41IndexerPoolDesc {
                     ik: ib.d_idx_ik_ext.as_ptr(),
@@ -222,6 +240,8 @@ impl Hy41FlashRank {
         &self,
         sess: &Session,
         il: usize,
+        seq_idx: usize,
+        q_start: usize,
         num_tokens: usize,
         d_normed: DevicePtr,
         stream: OnecatStream,
@@ -237,7 +257,10 @@ impl Hy41FlashRank {
             .ok_or_else(|| anyhow::anyhow!("IndexPool weights missing on DSA layer {il}"))?;
         let iw = *iw;
         let slot = dsa_slot(il);
-        let base = self.indexer_base_state();
+        let bank = self.indexer_bank_for_seq(seq_idx)?;
+        let base = *self.indexer_banks.get(bank).ok_or_else(|| {
+            anyhow::anyhow!("Hy4.1 IndexPool: bank {bank} out of range for layer {il}")
+        })?;
         let groups = (base.tail_count + num_tokens) / HY41_INDEX_KPOOL;
         let n_pools = base.n_pools + groups;
         if n_pools == 0 || n_pools > ib.max_pools {
@@ -250,20 +273,28 @@ impl Hy41FlashRank {
         let n = n_pools as i32;
         let ws = self.bufs.d_workspace_mut();
         let ws_bytes = self.bufs.d_workspace.len();
+        let d_normed_seq = d_normed.byte_add(q_start * HY41_HIDDEN * 2);
+        let iq_row_bytes = HY41_INDEX_HEADS * HY41_INDEX_HEAD_DIM * 2;
 
         // 1. iq = rope_tail64(qr @ query_projection^T) -> [T, 16, 128].
         iw.query_proj.forward(
             sess,
-            DevicePtr::from_buf(&ib.d_idx_qr),
-            DeviceMutPtr::from_buf(&ib.d_idx_iq),
+            DevicePtr::from_buf_offset(&ib.d_idx_qr, q_start * HY41_INDEX_QR_DIM * 2),
+            DeviceMutPtr::from_buf_offset(&ib.d_idx_iq, q_start * iq_row_bytes),
             t,
             ws,
             ws_bytes,
             stream,
         )?;
+        let iq_inout = ib
+            .d_idx_iq
+            .as_mut_ptr()
+            .cast::<u8>()
+            .wrapping_add(q_start * iq_row_bytes)
+            .cast();
         if self.step_meta.mrope_rope_stride > 0 {
             onecat_ops::vision::hy41_rope_tail64_mrope_fp16(
-                DeviceMutPtr::from_buf(&ib.d_idx_iq),
+                DeviceMutPtr::from_raw(iq_inout),
                 DevicePtr::from_buf(&self.bufs.rope_cache_dsa),
                 DevicePtr::from_buf(&self.bufs.d_mrope_rope_positions),
                 self.step_meta.mrope_rope_stride as i32,
@@ -276,9 +307,10 @@ impl Hy41FlashRank {
         } else {
             rope_apply_tail64_fp16(
                 &OnecatRopeTailDesc {
-                    x_inout: ib.d_idx_iq.as_mut_ptr(),
+                    x_inout: iq_inout,
                     cos_sin_cache: self.bufs.rope_cache_dsa.as_ptr().cast::<f32>(),
                     positions: DevicePtr::from_buf(&self.bufs.step_io.d_positions)
+                        .byte_add(q_start * 4)
                         .as_typed_ptr(),
                     num_tokens: t,
                     num_heads: HY41_INDEX_HEADS as i32,
@@ -294,8 +326,8 @@ impl Hy41FlashRank {
         // 2. hw = cur @ head_weight_projection^T (raw F32; scale applied in score_accum).
         iw.head_weight_proj.forward_fp32(
             sess,
-            d_normed,
-            DeviceMutPtr::from_buf(&ib.d_idx_hw),
+            d_normed_seq,
+            DeviceMutPtr::from_buf_offset(&ib.d_idx_hw, q_start * HY41_INDEX_HEADS * 4),
             t,
             ws,
             ws_bytes,
@@ -304,12 +336,10 @@ impl Hy41FlashRank {
 
         // 3. scores = sum_h relu(iq_h . pooled_p) * hw[t,h] / sqrt(128*16), accumulating 16 heads.
         // Query rows are processed in tiles of `tile_rows = max(t_cap / 16, 1)` rows. Each
-        // tile runs one all-head GEMM (iq [T,16,128] flattens to [T*16,128]) into the
-        // [tile_rows*16, n] scratch, the fused head-0..15 epilogue (same multiply/add order
-        // as the old per-head kernel), and the causal top-pool selection for those rows.
-        // Selection only needs the current tile's scores, so the full [t, max_pools] score
-        // buffer is not materialized.
-        let pooled_layer_off = slot * ib.max_pools * HY41_INDEX_HEAD_DIM * 2;
+        // tile runs the fused H=16 FP16 HMMA884 score kernel (query x pooled -> weighted
+        // ReLU head sum directly into the tile score buffer; no per-head FP32 temporary) and
+        // the causal top-pool selection for those rows.
+        let pooled_layer_off = ib.pooled_layer_offset_bytes(bank, slot);
         let pooled_base = DevicePtr::from_buf_offset(&ib.d_idx_pooled, pooled_layer_off);
         let iq_stride = HY41_INDEX_HEADS * HY41_INDEX_HEAD_DIM; // 2048 elements per token
         let tile_rows = indexer_tile_rows(self.bufs.t_cap);
@@ -317,28 +347,13 @@ impl Hy41FlashRank {
         let mut row0 = 0usize;
         while row0 < total_rows {
             let trows = (total_rows - row0).min(tile_rows);
-            let a_off = row0 * iq_stride * 2;
-            let hw_off = row0 * HY41_INDEX_HEADS * 4;
-            onecat_ops::linear::gemm_fp16(
-                sess,
-                &OnecatGemmFp16Desc {
-                    a: DevicePtr::from_buf_offset(&ib.d_idx_iq, a_off).as_ptr(),
-                    b: pooled_base.as_ptr(),
-                    bias: std::ptr::null(),
-                    c: ib.d_idx_tmp.as_mut_ptr(),
-                    m: (trows * HY41_INDEX_HEADS) as i32,
-                    n,
-                    k: HY41_INDEX_HEAD_DIM as i32,
-                    alpha: 1.0,
-                    beta: 0.0,
-                    out_fp32: true,
-                    accumulate_fp32: true,
-                },
-                stream,
-            )?;
-            indexer_score_fused_fp32(
-                &OnecatHy41IndexerScoreFusedDesc {
-                    tmp: ib.d_idx_tmp.as_ptr().cast::<f32>(),
+            let global_row = q_start + row0;
+            let a_off = global_row * iq_stride * 2;
+            let hw_off = global_row * HY41_INDEX_HEADS * 4;
+            indexer_score_hmma_fp16(
+                &OnecatHy41IndexerScoreHmmaDesc {
+                    q: DevicePtr::from_buf_offset(&ib.d_idx_iq, a_off).as_ptr(),
+                    keys: pooled_base.as_ptr(),
                     hw: DevicePtr::from_buf_offset(&ib.d_idx_hw, hw_off)
                         .as_ptr()
                         .cast::<f32>(),
@@ -353,15 +368,18 @@ impl Hy41FlashRank {
                 &OnecatHy41IndexerSelectDesc {
                     scores: ib.d_idx_scores.as_ptr().cast::<f32>(),
                     // Logical token indices (not RoPE positions): causal `pos/4` group count.
-                    positions: DevicePtr::from_buf_offset(&self.bufs.d_logical_positions, row0 * 4)
+                    positions: DevicePtr::from_buf_offset(
+                        &self.bufs.d_logical_positions,
+                        global_row * 4,
+                    )
                         .as_typed_ptr(),
                     sel_idx: DeviceMutPtr::from_buf_offset(
                         &ib.d_idx_sel,
-                        row0 * HY41_INDEX_MAX_SEL * 4,
+                        global_row * HY41_INDEX_MAX_SEL * 4,
                     )
                     .as_mut_ptr()
                     .cast::<i32>(),
-                    sel_count: DeviceMutPtr::from_buf_offset(&ib.d_idx_sel_count, row0 * 4)
+                    sel_count: DeviceMutPtr::from_buf_offset(&ib.d_idx_sel_count, global_row * 4)
                         .as_mut_ptr()
                         .cast::<i32>(),
                     num_queries: trows as i32,
@@ -386,6 +404,8 @@ impl Hy41FlashRank {
         &self,
         _sess: &Session,
         il: usize,
+        seq_idx: usize,
+        q_start: usize,
         stream: OnecatStream,
     ) -> Result<i32> {
         let ib = self
@@ -394,10 +414,13 @@ impl Hy41FlashRank {
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("IndexPool buffers missing on layer {il}"))?;
         let count = HY41_INDEX_MAX_SEL as i32;
+        let bt = DevicePtr::from_buf(&self.bufs.d_block_table_padded)
+            .byte_add(seq_idx * self.bufs.max_blocks_per_seq * 4);
+        let sel = DevicePtr::from_buf_offset(&ib.d_idx_sel, q_start * HY41_INDEX_MAX_SEL * 4);
         self.kv_gather_sparse_latent(
             il,
-            DevicePtr::from_buf(&self.bufs.d_block_table_padded),
-            DevicePtr::from_buf(&ib.d_idx_sel),
+            bt,
+            sel,
             DeviceMutPtr::from_buf(&self.bufs.d_kv_gather),
             count,
             stream,

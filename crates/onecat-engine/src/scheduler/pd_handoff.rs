@@ -378,6 +378,7 @@ impl ContinuousScheduler {
             Ok(r) => r,
             Err(e) => {
                 self.free_gdn_slots.push_back(state_slot);
+                self.pending_released_gdn_slots.push(state_slot);
                 let msg = e.to_string();
                 return if msg.contains("exhausted") {
                     PdReserveOutcome::Busy(msg)

@@ -60,6 +60,36 @@ impl ModelRunner for Hy41FlashRank {
             self.step_meta = StepMeta::default();
             return Ok(());
         }
+        if !input.reset_state_slots.is_empty() && input.mrope_positions.is_none() {
+            // A fresh non-multimodal sequence starts while no VLM sequence can be active
+            // (the scheduler keeps multimodal requests exclusive): drop stale VLM pooled-key
+            // MRoPE state so text IndexPool keys use plain 1D rope.
+            self.mrope_hist.clear();
+            self.mrope_pool_active = false;
+            self.mrope_pool_tab_len = 0;
+        }
+        if self.indexer_enabled() {
+            for &slot in &input.reset_state_slots {
+                if slot >= 0 {
+                    self.clear_indexer_slot(slot);
+                }
+            }
+            let seq_ids = self.indexer_pending_seq_ids.clone();
+            for s in 0..(input.num_seqs.max(0) as usize) {
+                let Some(&slot) = input.state_slots.get(s) else {
+                    continue;
+                };
+                if slot < 0 {
+                    continue;
+                }
+                if let Some(&seq_id) = seq_ids.get(s) {
+                    self.bind_indexer_seq(seq_id, slot, &input.state_slots)?;
+                } else {
+                    self.ensure_indexer_bank_for_slot(slot, &input.state_slots)?;
+                    self.take_indexer_slot_fresh(slot);
+                }
+            }
+        }
         let logical = logical_step_positions(input)?;
         let (mrope_rope_stride, pool_delta) = self.prepare_mrope(sess, input, &logical, stream)?;
         if !logical.is_empty() {
@@ -84,6 +114,7 @@ impl ModelRunner for Hy41FlashRank {
             query_start_loc: input.query_start_loc.clone(),
             block_table: input.block_table.clone(),
             state_slots: input.state_slots.clone(),
+            mtp_seq_slots: input.mtp_seq_slots.clone(),
             engram_prefix_seeds: input.engram_prefix_seeds.clone(),
             logical_positions: logical,
             vision_inputs: input.vision_inputs.clone(),
@@ -373,6 +404,15 @@ impl ModelRunner for Hy41FlashRank {
             block_id,
             dma_stream,
         )?;
+        if let Some(ref hk) = self.bufs.host_kv {
+            // Keep the authoritative Host-KV pages current for fast-path restores so later
+            // background L3 exports can read host memory without a GPU export.
+            hk.store_prefix_page_to_host(
+                src_host_buf,
+                block_id,
+                super::tiered_kv::HY41_HOST_BLOCK_SIZE,
+            )?;
+        }
         ops_mem::event_record(done_event, dma_stream)?;
         Ok(n)
     }
@@ -400,8 +440,9 @@ impl ModelRunner for Hy41FlashRank {
     /// Restores the IndexPool pooled keys / tail rows and host state of a prefix-cache hit from
     /// its dedicated host snapshot slot before the first prefill step runs.
     fn restore_gdn_states(&mut self, copies: &[(i32, i32)], stream: OnecatStream) -> Result<()> {
+        let live_slots: Vec<i32> = copies.iter().map(|&(_, dst)| dst).collect();
         for &(src_slot, dst_active_slot) in copies {
-            self.prefix_snapshot_restore(src_slot, dst_active_slot, stream)?;
+            self.prefix_snapshot_restore(src_slot, dst_active_slot, &live_slots, stream)?;
         }
         Ok(())
     }
@@ -409,9 +450,12 @@ impl ModelRunner for Hy41FlashRank {
     /// Saves the current IndexPool state (at the just-finished step's end position) into the
     /// dedicated host snapshot slot of each planned prefix checkpoint.
     fn save_gdn_states(&mut self, copies: &[(i32, i32)], stream: OnecatStream) -> Result<()> {
-        let token_count = self.indexer_state.map_or(0, |s| s.next_pos);
-        for &(_src_active_slot, dst_prefix_slot) in copies {
-            self.prefix_snapshot_save(dst_prefix_slot, token_count, stream)?;
+        for &(src_active_slot, dst_prefix_slot) in copies {
+            let Some(bank) = self.indexer_bank_for_slot(src_active_slot) else {
+                continue;
+            };
+            let token_count = self.indexer_banks[bank].next_pos;
+            self.prefix_snapshot_save(dst_prefix_slot, bank, token_count, stream)?;
         }
         Ok(())
     }
@@ -427,10 +471,26 @@ impl ModelRunner for Hy41FlashRank {
     /// speculative boundary saves). Block-aligned boundaries are 4-aligned for the default block
     /// size, so only the pooled-key rows are captured.
     fn save_state_tails(&mut self, saves: &[(i32, i32, i32)], stream: OnecatStream) -> Result<()> {
-        for &(_src_slot, dst_prefix_slot, token_count) in saves {
-            self.prefix_snapshot_save(dst_prefix_slot, token_count.max(0) as usize, stream)?;
+        for &(src_active_slot, dst_prefix_slot, token_count) in saves {
+            let Some(bank) = self.indexer_bank_for_slot(src_active_slot) else {
+                continue;
+            };
+            self.prefix_snapshot_save(
+                dst_prefix_slot,
+                bank,
+                token_count.max(0) as usize,
+                stream,
+            )?;
         }
         Ok(())
+    }
+
+    fn release_gdn_slots(&mut self, slots: &[i32]) {
+        self.release_indexer_slots(slots);
+    }
+
+    fn set_active_seqs(&mut self, seq_ids: &[u64], active_seq_ids: &[u64]) {
+        self.set_indexer_active_seqs(seq_ids, active_seq_ids);
     }
 
     #[inline]

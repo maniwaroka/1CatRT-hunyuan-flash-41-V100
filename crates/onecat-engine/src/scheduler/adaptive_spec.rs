@@ -50,6 +50,9 @@ pub struct AdaptiveSpecController {
     ema_alpha: f32,
     seq_states: HashMap<u64, SeqSpecState>,
     captured_spec_ks: BTreeMap<usize, Vec<usize>>,
+    /// Hy41 DFly tuning: its measured per-round cost grows faster with k than the generic
+    /// roofline, and low first-draft-acceptance sessions benefit from dropping to k=1.
+    hy41_tuned: bool,
     pub(super) costs: RoundCosts,
 }
 
@@ -82,7 +85,50 @@ impl AdaptiveSpecController {
             ema_alpha: EMA_ALPHA,
             seq_states: HashMap::new(),
             captured_spec_ks: BTreeMap::new(),
+            hy41_tuned: false,
             costs: RoundCosts::default(),
+        }
+    }
+
+    /// Enables Hy41 DFly-specific adaptive-K tuning (see `hy41_tuned`).
+    pub fn enable_hy41_tuning(&mut self) {
+        self.hy41_tuned = true;
+    }
+
+    /// Hy41 uses online measured round prices for greedy decoding too: its per-k cost grows
+    /// faster with k than the generic roofline and a long-context k=1 round is measurably
+    /// cheaper than k=3/k=7 even with identical accepted-token counts.
+    #[inline]
+    pub(super) fn prefer_priced_width(&self) -> bool {
+        self.hy41_tuned
+    }
+
+    #[inline]
+    fn hy41_cost_scale(&self) -> f64 {
+        if self.hy41_tuned {
+            1.6
+        } else {
+            1.0
+        }
+    }
+
+    #[inline]
+    fn switch_margin(&self) -> f64 {
+        if self.hy41_tuned {
+            // Larger margin prevents a single full-accept k=1 round (whose tail-survival
+            // lift is right-censored) from bouncing back to k=3 every other round.
+            1.12
+        } else {
+            1.05
+        }
+    }
+
+    #[inline]
+    fn recovery_streak(&self) -> u8 {
+        if self.hy41_tuned {
+            4
+        } else {
+            HYSTERESIS_STREAK
         }
     }
 
@@ -238,7 +284,15 @@ impl AdaptiveSpecController {
                     st.active_k = self.max_k;
                     st.high_streak = 0;
                 }
-            } else if st.ema < SHRINK_WIDE_TO_MIN_THRESHOLD {
+            } else if st.ema
+                < if self.hy41_tuned {
+                    // Hy41: at mid_k=3, drop to k=1 once draft acceptance is clearly tail-limited
+                    // (first draft still ~90% but later drafts mostly reject).
+                    0.42
+                } else {
+                    SHRINK_WIDE_TO_MIN_THRESHOLD
+                }
+            {
                 st.low_streak = st.low_streak.saturating_add(1);
                 st.high_streak = 0;
                 if st.low_streak >= HYSTERESIS_STREAK {
@@ -252,14 +306,16 @@ impl AdaptiveSpecController {
         } else if st.ema >= RECOVER_WIDE_TO_MAX_THRESHOLD {
             st.high_streak = st.high_streak.saturating_add(1);
             st.low_streak = 0;
-            if st.high_streak >= HYSTERESIS_STREAK {
-                st.active_k = self.max_k;
+            if st.high_streak >= self.recovery_streak() {
+                // Hy41: k=1 acceptance only observes the first draft; probe mid_k before
+                // jumping straight back to max_k.
+                st.active_k = if self.hy41_tuned { self.mid_k } else { self.max_k };
                 st.high_streak = 0;
             }
         } else if st.ema >= RECOVER_WIDE_TO_MID_THRESHOLD {
             st.high_streak = st.high_streak.saturating_add(1);
             st.low_streak = 0;
-            if st.high_streak >= HYSTERESIS_STREAK {
+            if st.high_streak >= self.recovery_streak() {
                 st.active_k = self.mid_k;
                 st.high_streak = 0;
             }
@@ -298,7 +354,7 @@ impl AdaptiveSpecController {
         //    straight back to `max_k` on stale `INIT_ACCEPT_EMA` tails.
         let cap_max = self.max_k.min(MAX_K);
         let tail_alpha = self.ema_alpha * 0.5;
-        if capped_accept == drafted_k && drafted_k < cap_max {
+        if !self.hy41_tuned && capped_accept == drafted_k && drafted_k < cap_max {
             let frontier_p = st.survival[drafted_k - 1];
             for p in st.survival[drafted_k..cap_max].iter_mut() {
                 if *p < frontier_p {
@@ -350,7 +406,14 @@ impl AdaptiveSpecController {
             return fallback;
         }
         let expected = self.expected_yields(ids);
-        let selected = RoundCosts::choose_deterministic(ids.len(), fallback, allowed, &expected);
+        let selected = RoundCosts::choose_deterministic_scaled(
+            ids.len(),
+            fallback,
+            allowed,
+            &expected,
+            self.hy41_cost_scale(),
+            self.switch_margin(),
+        );
         if selected != fallback {
             self.costs.overrides += 1;
         }

@@ -1,17 +1,19 @@
 // onecat-loc-exempt: cohesive Hy4.1-flash DFly2.1 drafter state machine, target verify and MTP sync
 impl super::Hy41FlashRank {
-    /// Runs the DFly draft block for every sequence in `round` and returns the sampled top-level
-    /// draft token ids `[num_seqs * k]` (identical on all ranks after the optional TP broadcast).
+    /// Runs the DFly draft block for one sequence (its own anchor/rope-delta/bonus/slots and
+    /// MTP batch slot state) and returns its sampled top-level draft token ids `[k]`.
+    #[allow(clippy::too_many_arguments)]
     fn dfly_draft_forward(
         &self,
         sess: &Session,
         comm: Option<&onecat_ops::Comm>,
-        round: &crate::MtpRoundInput,
         k: usize,
         anchor: i32,
         rope_delta: i32,
         bonus: i32,
         slots: &[i32],
+        mtp_slot: usize,
+        bt_ptr: DevicePtr,
         stream: OnecatStream,
     ) -> Result<Vec<i32>> {
         let d = self
@@ -83,7 +85,7 @@ impl super::Hy41FlashRank {
             hidden,
         )?;
         norm(
-            DevicePtr::from_buf(&b.h_prev),
+            DevicePtr::from_buf_offset(&b.h_prev, mtp_slot * HY41_HIDDEN * 2),
             w.fusion.hnorm,
             &b.fuse_h,
             1,
@@ -111,11 +113,11 @@ impl super::Hy41FlashRank {
         // the 5-layer top-k snapshot used for reuse indices. Issue all D2H copies together and
         // wait with a single stream sync (was 2-3 separate syncs).
         let dense = anchor <= DFLY_DENSE_LIMIT;
-        if !dense && d.host.topk_prev_layers != 0x1f {
+        if !dense && d.host.topk_prev_layers[mtp_slot] != 0x1f {
             bail!(
                 "DFly reuse indices unavailable for anchor {anchor} > {DFLY_DENSE_LIMIT} \
-                 (top-k snapshot layers captured={:#x}, expected 0x1f)",
-                d.host.topk_prev_layers
+                 (mtp slot {mtp_slot} top-k snapshot layers captured={:#x}, expected 0x1f)",
+                d.host.topk_prev_layers[mtp_slot]
             );
         }
         let rows_mod = k.min(3);
@@ -125,7 +127,14 @@ impl super::Hy41FlashRank {
         memcpy_d2h_slice_async(&mut blocks_u16, DevicePtr::from_buf(&b.blocks), stream)?;
         memcpy_d2h_slice_async(&mut fused_u16, DevicePtr::from_buf(&b.fuse_out), stream)?;
         if !dense {
-            memcpy_d2h_slice_async(&mut topk_host, DevicePtr::from_buf(&b.topk_prev), stream)?;
+            memcpy_d2h_slice_async(
+                &mut topk_host,
+                DevicePtr::from_buf_offset(
+                    &b.topk_prev,
+                    mtp_slot * DFLY_LAYERS * HY41_INDEX_MAX_SEL * 4,
+                ),
+                stream,
+            )?;
         }
         stream_sync(stream)?;
         let mut blocks_host: Vec<f32> = blocks_u16.iter().map(|&x| f16_to_f32(x)).collect();
@@ -161,7 +170,6 @@ impl super::Hy41FlashRank {
         }
         let rope_cache = &self.bufs.rope_cache_dsa;
         let d_rope_positions = DevicePtr::from_buf(&b.draft_rope_pos);
-        let bt_ptr = DevicePtr::from_buf(&self.bufs.d_block_table_padded);
 
         for li in 0..DFLY_LAYERS {
             let lw = &w.layers[li];
@@ -681,7 +689,6 @@ impl super::Hy41FlashRank {
         let mut host = vec![0i32; k];
         b.draft_ids.copy_to_host_slice(&mut host, stream)?;
         stream_sync(stream)?;
-        let _ = round;
         Ok(host)
     }
 
@@ -702,14 +709,9 @@ impl super::Hy41FlashRank {
         }
         if actual_b > DFLY_MAX_BATCH {
             bail!(
-                "DFly supports max batch {DFLY_MAX_BATCH} (got {actual_b}); run with --max-concurrency 1"
+                "DFly supports max batch {DFLY_MAX_BATCH} (got {actual_b}); lower --max-concurrency"
             );
         }
-        // 1D M-RoPE position delta for VLM decode after an image prompt: `rope_pos =
-        // logical + delta` (see MtpRoundInput docs). Empty / zero for plain text. The draft
-        // block and verify rows both need logical positions (masks / causal selection) and
-        // offset rope positions, plus the prefill-staged MRoPE pooled-key table.
-        let rope_delta = round.rope_pos_deltas.first().copied().unwrap_or(0);
         let k = round.mtp_steps.max(0) as usize;
         if k == 0 || k > d.dims.steps || k > DFLY_MAX_STEPS {
             bail!(
@@ -718,35 +720,68 @@ impl super::Hy41FlashRank {
             );
         }
         let num_verify = k + 1;
-        let anchor = round.base_kv_lens[0];
-        let bonus = round.last_accepted_tokens[0];
-        if anchor < 0 {
-            bail!("DFly anchor {anchor} is negative");
-        }
-        if anchor + rope_delta < 0 {
+        let total = actual_b * num_verify;
+        if round.base_kv_lens.len() < actual_b
+            || round.last_accepted_tokens.len() < actual_b
+            || round.state_slots.len() < actual_b
+            || round.mtp_seq_slots.len() < actual_b
+        {
             bail!(
-                "DFly verify rope positions would be negative (anchor={anchor}, delta={rope_delta})"
+                "DFly round metadata shorter than batch {actual_b}: anchors={} bonuses={} state_slots={} mtp_slots={}",
+                round.base_kv_lens.len(),
+                round.last_accepted_tokens.len(),
+                round.state_slots.len(),
+                round.mtp_seq_slots.len()
             );
         }
-        if rope_delta != 0 && (!self.mrope_pool_active || self.mrope_pool_table.is_none()) {
-            bail!(
-                "DFly VLM verify requires a prefill-staged MRoPE pool table (delta={rope_delta}); \
-                 cannot run a multimodal verify round without a prior vision prefill chunk"
-            );
+        if round.verify_slot_mapping.len() < total {
+            bail!("DFly round verify_slot_mapping {} < batch*verify {total}", round.verify_slot_mapping.len());
+        }
+        if round.out_state_slots.len() < total {
+            bail!("DFly round out_state_slots {} < batch*verify {total}", round.out_state_slots.len());
+        }
+        let rope_deltas: Vec<i32> = (0..actual_b)
+            .map(|b| round.rope_pos_deltas.get(b).copied().unwrap_or(0))
+            .collect();
+        if actual_b > 1 && rope_deltas.iter().any(|&delta| delta != 0) {
+            bail!("DFly multimodal (M-RoPE delta) rounds support batch=1 only");
+        }
+        for b in 0..actual_b {
+            let anchor = round.base_kv_lens[b];
+            if anchor < 0 {
+                bail!("DFly anchor {anchor} is negative (seq {b})");
+            }
+            if anchor + rope_deltas[b] < 0 {
+                bail!(
+                    "DFly verify rope positions would be negative (anchor={anchor}, delta={}, seq {b})",
+                    rope_deltas[b]
+                );
+            }
+            if rope_deltas[b] != 0
+                && (!self.mrope_pool_active || self.mrope_pool_table.is_none())
+            {
+                bail!(
+                    "DFly VLM verify requires a prefill-staged MRoPE pool table (delta={}, seq {b})",
+                    rope_deltas[b]
+                );
+            }
         }
         let src_stride = round.max_blocks_per_seq.max(1) as usize;
         let dst_stride = self.bufs.max_blocks_per_seq;
-        if round.verify_slot_mapping.len() < num_verify {
-            bail!("DFly round verify_slot_mapping too short");
-        }
-        let slots: Vec<i32> = round.verify_slot_mapping[..num_verify].to_vec();
-        if round.block_table.len() < src_stride {
-            bail!("DFly round block_table too short");
+        let bt_needed = actual_b * src_stride;
+        if round.block_table.len() < bt_needed {
+            bail!(
+                "DFly round block_table {} < batch*max_blocks {bt_needed}",
+                round.block_table.len()
+            );
         }
         // Padded block table (runner stride) for draft gathers + verify forward metadata.
-        let mut padded_bt = vec![-1i32; dst_stride];
-        let copy = src_stride.min(dst_stride);
-        padded_bt[..copy].copy_from_slice(&round.block_table[..copy]);
+        let mut padded_bt = vec![-1i32; actual_b * dst_stride];
+        for b in 0..actual_b {
+            let src = &round.block_table[b * src_stride..(b + 1) * src_stride];
+            let copy = src_stride.min(dst_stride);
+            padded_bt[b * dst_stride..b * dst_stride + copy].copy_from_slice(&src[..copy]);
+        }
         self.bufs
             .d_block_table_padded
             .copy_from_host_slice(&padded_bt, stream)?;
@@ -754,130 +789,199 @@ impl super::Hy41FlashRank {
         if let Some(d) = self.dfly.as_mut() {
             d.spec_timer.mark_start(sess, stream)?;
         }
-        // 1. Draft block + logit correction -> draft tokens.
-        let drafts = self
-            .dfly_draft_forward(sess, comm, round, k, anchor, rope_delta, bonus, &slots, stream)?;
+        // 1. Draft block + logit correction per sequence (5-layer draft is small; run each
+        //    sequence on its own MTP slot state, then batch the 42-layer target verify below).
+        let mut drafts_all = Vec::with_capacity(actual_b * k);
+        for b in 0..actual_b {
+            let anchor = round.base_kv_lens[b];
+            let bonus = round.last_accepted_tokens[b];
+            let slot = round.mtp_seq_slots[b];
+            if slot < 0 || slot as usize >= DFLY_MAX_BATCH {
+                bail!("DFly round seq {b} has invalid mtp_seq_slot {slot}");
+            }
+            let slots_b = &round.verify_slot_mapping[b * num_verify..b * num_verify + k];
+            let bt_ptr = DevicePtr::from_buf(&self.bufs.d_block_table_padded)
+                .byte_add(b * dst_stride * 4);
+            let drafts_b = self.dfly_draft_forward(
+                sess,
+                comm,
+                k,
+                anchor,
+                rope_deltas[b],
+                bonus,
+                slots_b,
+                slot as usize,
+                bt_ptr,
+                stream,
+            )?;
+            drafts_all.extend_from_slice(&drafts_b);
+        }
         if let Some(d) = self.dfly.as_mut() {
             d.spec_timer.mark_after_draft(stream)?;
         }
 
-        // 2. Target verify forward on `[bonus, draft_0 .. draft_{k-1}]` at anchor..anchor+k.
-        let mut ver_tokens = Vec::with_capacity(num_verify);
-        ver_tokens.push(bonus);
-        ver_tokens.extend_from_slice(&drafts[..k]);
-        // Verify rows: logical positions drive masks / DSA selection; `ver_positions` are the
-        // 1D M-RoPE physical rope positions (`anchor + delta + i`, equal to logical for text).
-        let (ver_logical, ver_positions) =
-            super::dfly::dfly_position_vectors(anchor, rope_delta, num_verify);
-        let state_slots: Vec<i32> = round.state_slots.get(..1).map(|s| s.to_vec()).unwrap_or_else(|| vec![-1]);
-        let engram_slot = state_slots.first().copied().unwrap_or(-1);
-        let pre_engram = if engram_slot >= 0 && (engram_slot as usize) < self.engram_hist.len() {
-            self.engram_hist[engram_slot as usize]
-        } else {
-            [-1i32; 3]
-        };
-        let pre_indexer = self.indexer_state;
-        {
-            let d = self.dfly.as_mut().ok_or_else(|| anyhow::anyhow!("DFly state missing"))?;
-            d.host.verify_pending = Some(VerifyPending {
-                k,
-                num_verify,
-                bonus,
+        // 2. Target verify forward on `[bonus, draft_0 .. draft_{k-1}]` for every sequence in
+        //    one multi-sequence step (batching both verifies amortizes the weight reads).
+        let state_slots_round: Vec<i32> = round.state_slots[..actual_b].to_vec();
+        let mut pre_banks: Vec<Option<usize>> = Vec::with_capacity(actual_b);
+        for b in 0..actual_b {
+            let slot = state_slots_round[b];
+            let seq_id = self.indexer_pending_seq_ids.get(b).copied();
+            let bank = if self.indexer_enabled() && slot >= 0 {
+                let bank = if let Some(seq_id) = seq_id {
+                    self.bind_indexer_seq(seq_id, slot, &state_slots_round)?
+                } else {
+                    self.ensure_indexer_bank_for_slot(slot, &state_slots_round)?;
+                    self.indexer_bank_for_slot(slot).ok_or_else(|| {
+                        anyhow::anyhow!("Hy4.1 DFly verify lost its IndexPool bank (seq {b})")
+                    })?
+                };
+                for &out_slot in &round.out_state_slots[b * num_verify..(b + 1) * num_verify] {
+                    if out_slot >= 0 {
+                        self.bind_indexer_slot(out_slot, bank)?;
+                    }
+                }
+                Some(bank)
+            } else {
+                None
+            };
+            pre_banks.push(bank);
+        }
+        let mtp_slots_round: Vec<i32> = round.mtp_seq_slots[..actual_b].to_vec();
+        let mut pending_seqs = Vec::with_capacity(actual_b);
+        for b in 0..actual_b {
+            let slot = state_slots_round[b];
+            let pre_bank = pre_banks[b];
+            let pre_indexer = pre_bank.and_then(|bank| self.indexer_banks.get(bank).copied());
+            let pre_engram = if slot >= 0 && (slot as usize) < self.engram_hist.len() {
+                self.engram_hist[slot as usize]
+            } else {
+                [-1i32; 3]
+            };
+            pending_seqs.push(super::dfly::VerifySeqPending {
+                bonus: round.last_accepted_tokens[b],
                 pre_indexer,
-                engram_slot,
-                out_slots: round
-                    .out_state_slots
-                    .get(..num_verify)
-                    .map(|s| s.to_vec())
-                    .unwrap_or_default(),
+                pre_bank,
+                engram_slot: slot,
+                out_slots: round.out_state_slots[b * num_verify..(b + 1) * num_verify]
+                    .to_vec(),
                 pre_engram,
-                pool_delta: rope_delta,
+                pool_delta: rope_deltas[b],
                 topk_layers_captured: 0,
                 ik_layers_captured: 0,
                 pre_tail_layers_captured: 0,
             });
         }
+        {
+            let d = self
+                .dfly
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("DFly state missing"))?;
+            d.host.verify_pending = Some(super::dfly::VerifyPending {
+                k,
+                num_verify,
+                batch: actual_b,
+                seqs: pending_seqs,
+            });
+        }
+
+        let mut ver_tokens: Vec<i32> = Vec::with_capacity(total);
+        let mut ver_positions: Vec<i32> = Vec::with_capacity(total);
+        let mut ver_logical: Vec<i32> = Vec::with_capacity(total);
+        let mut slots_all: Vec<i32> = Vec::with_capacity(total);
+        let mut seq_lens: Vec<i32> = Vec::with_capacity(actual_b);
+        let mut query_start_loc: Vec<i32> = Vec::with_capacity(actual_b + 1);
+        query_start_loc.push(0);
+        for b in 0..actual_b {
+            let anchor = round.base_kv_lens[b];
+            let (logical, positions) =
+                super::dfly::dfly_position_vectors(anchor, rope_deltas[b], num_verify);
+            ver_tokens.push(round.last_accepted_tokens[b]);
+            ver_tokens.extend_from_slice(&drafts_all[b * k..(b + 1) * k]);
+            ver_logical.extend_from_slice(&logical);
+            ver_positions.extend_from_slice(&positions);
+            slots_all.extend_from_slice(
+                &round.verify_slot_mapping[b * num_verify..(b + 1) * num_verify],
+            );
+            seq_lens.push(anchor + num_verify as i32);
+            query_start_loc.push(((b + 1) * num_verify) as i32);
+        }
+        let max_kv_len = seq_lens.iter().copied().max().unwrap_or(0);
+        let logit_rows: Vec<i32> = (0..total as i32).collect();
         let step = crate::StepInput {
             token_ids: ver_tokens.clone(),
             positions: ver_positions.clone(),
-            slot_mapping: slots.clone(),
+            slot_mapping: slots_all.clone(),
             block_table: padded_bt.clone(),
             max_blocks_per_seq: dst_stride as i32,
-            seq_lens: vec![anchor + num_verify as i32],
-            query_start_loc: vec![0, num_verify as i32],
-            state_slots: state_slots.clone(),
+            seq_lens: seq_lens.clone(),
+            query_start_loc: query_start_loc.clone(),
+            state_slots: state_slots_round.clone(),
             reset_state_slots: Vec::new(),
-            logit_token_indices: (0..num_verify as i32).collect(),
-            num_seqs: 1,
-            num_tokens: num_verify as i32,
+            logit_token_indices: logit_rows.clone(),
+            num_seqs: actual_b as i32,
+            num_tokens: total as i32,
             max_q_len: num_verify as i32,
-            max_kv_len: anchor + num_verify as i32,
+            max_kv_len,
             is_pure_decode: false,
             mtp_shifted_tokens: Vec::new(),
-            mtp_seq_slots: round.mtp_seq_slots.get(..1).map(|s| s.to_vec()).unwrap_or_default(),
+            mtp_seq_slots: mtp_slots_round.clone(),
             mtp_produces_output: Vec::new(),
-            engram_prefix_seeds: vec![[-1i32; 3]],
+            engram_prefix_seeds: vec![[-1i32; 3]; actual_b],
             vision_inputs: Vec::new(),
             mrope_positions: None,
             rope_pos_deltas: Vec::new(),
             lora_adapter_ids: Vec::new(),
         };
         self.bufs.step_io.validate_step(&step)?;
-        // Upload verify step metadata (uses the copy stream + events internally). `upload_step`
-        // uploads `positions` (physical rope positions) into `d_positions`; the DSA IndexPool
-        // selector reads logical positions from `d_logical_positions`, which `prepare_step`
-        // normally fills but the MTP round bypasses, so upload them explicitly here.
         self.bufs.step_io.upload_step(&step, |s| s, stream)?;
         self.bufs
             .d_logical_positions
             .copy_from_host_slice(&ver_logical, stream)?;
         self.step_meta = super::buffers::StepMeta {
-            num_seqs: 1,
-            num_tokens: num_verify,
+            num_seqs: actual_b,
+            num_tokens: total,
             max_blocks_per_seq: dst_stride,
             token_ids: ver_tokens.clone(),
             positions: ver_positions.clone(),
-            seq_lens: vec![anchor + num_verify as i32],
-            query_start_loc: vec![0, num_verify as i32],
+            seq_lens: seq_lens.clone(),
+            query_start_loc: query_start_loc.clone(),
             block_table: padded_bt,
-            state_slots,
-            engram_prefix_seeds: vec![[-1i32; 3]],
-            // Verify rows carry logical positions for masks/Engram/DSA causal selection and
-            // physical (`logical + delta`) 1D-RoPE positions for query/k_pe rope. Image tokens
-            // live in the already-prefilled prompt, so generated verify rows have no vision
-            // inputs and use the scalar tail-64 rope with `pool_delta` for pooled keys.
-            logical_positions: ver_logical.clone(),
+            state_slots: state_slots_round,
+            engram_prefix_seeds: vec![[-1i32; 3]; actual_b],
+            logical_positions: ver_logical,
             vision_inputs: Vec::new(),
             mrope_rope_stride: 0,
-            pool_delta: rope_delta,
+            pool_delta: rope_deltas[0],
+            mtp_seq_slots: mtp_slots_round,
         };
-        let logit_rows: Vec<i32> = (0..num_verify as i32).collect();
         self.forward_impl(sess, comm, Some(&logit_rows), stream)?;
         if let Some(d) = self.dfly.as_mut() {
             d.spec_timer.mark_after_verify(stream)?;
         }
 
-        // 3. Rank 0 reads target greedy argmax for all verify rows.
+        // 3. Rank 0 reads target greedy argmax for all verify rows (`[batch][k+1]`).
         let mut verify_host = Vec::new();
         if self.rank == 0 {
-            {
-                let d = self.dfly.as_ref().ok_or_else(|| anyhow::anyhow!("DFly state missing"))?;
-                argmax_fp16(
-                    DevicePtr::from_buf(&self.bufs.d_logits),
-                    DeviceMutPtr::from_buf(&d.bufs.verify_ids),
-                    num_verify as i32,
-                    HY41_VOCAB as i32,
-                    false,
-                    stream,
-                )?;
-                let mut v = vec![0i32; num_verify];
-                d.bufs.verify_ids.copy_to_host_slice(&mut v, stream)?;
-                stream_sync(stream)?;
-                verify_host = v;
-            }
+            let d = self
+                .dfly
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("DFly state missing"))?;
+            argmax_fp16(
+                DevicePtr::from_buf(&self.bufs.d_logits),
+                DeviceMutPtr::from_buf(&d.bufs.verify_ids),
+                total as i32,
+                HY41_VOCAB as i32,
+                false,
+                stream,
+            )?;
+            let mut v = vec![0i32; total];
+            d.bufs.verify_ids.copy_to_host_slice(&mut v, stream)?;
+            stream_sync(stream)?;
+            verify_host = v;
         }
         if self.rank == 0 {
-            Ok((drafts, verify_host))
+            Ok((drafts_all, verify_host))
         } else {
             Ok((Vec::new(), Vec::new()))
         }
@@ -896,110 +1000,133 @@ impl super::Hy41FlashRank {
         let k = pending.k;
         let num_verify = pending.num_verify;
         let b = sync.num_seqs.max(0) as usize;
-        if b == 0 {
+        if b == 0 || pending.batch == 0 {
             return Ok(());
         }
-        let j = sync
-            .accept_indices
-            .first()
-            .copied()
-            .unwrap_or(0)
-            .clamp(0, k as i32) as usize;
-        let accepted = j + 1;
-        let sync_slot = sync.mtp_seq_slots.first().copied().unwrap_or(-1);
+        if b != pending.batch {
+            bail!(
+                "DFly sync num_seqs {b} != verify batch {}",
+                pending.batch
+            );
+        }
+        let batch = pending.batch.min(DFLY_MAX_BATCH);
+        let mut accepts: Vec<usize> = Vec::with_capacity(b);
+        for i in 0..batch {
+            let j = sync
+                .accept_indices
+                .get(i)
+                .copied()
+                .unwrap_or(0)
+                .clamp(0, k as i32) as usize;
+            accepts.push(j);
+        }
         let h_row_bytes = HY41_HIDDEN * 2;
         let idx_row_bytes = HY41_INDEX_MAX_SEL * 4;
-
         {
-            let d = self.dfly.as_mut().ok_or_else(|| anyhow::anyhow!("DFly state missing"))?;
-            // Save target hidden + top-k snapshot at the last accepted row (row j) for next round.
-            if sync_slot >= 0 {
+            let d = self
+                .dfly
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("DFly state missing"))?;
+            for i in 0..batch {
+                let seq = &pending.seqs[i];
+                let j = accepts[i];
+                let sync_slot = sync.mtp_seq_slots.get(i).copied().unwrap_or(-1);
+                if sync_slot < 0 {
+                    continue;
+                }
                 if sync_slot as usize >= DFLY_MAX_BATCH {
                     bail!("DFly mtp_seq_slot {sync_slot} >= max batch {DFLY_MAX_BATCH}");
                 }
-                let h_src_off = j * h_row_bytes;
-                let h_dst_off = (sync_slot as usize) * h_row_bytes;
-                let h_src = DevicePtr::from_buf_offset(&d.bufs.h_rows, h_src_off);
-                let h_dst = DeviceMutPtr::from_buf_offset(&d.bufs.h_prev, h_dst_off);
+                let slot = sync_slot as usize;
+                let cap_row = i * num_verify + j;
+                let h_src = DevicePtr::from_buf_offset(&d.bufs.h_rows, cap_row * h_row_bytes);
+                let h_dst =
+                    DeviceMutPtr::from_buf_offset(&d.bufs.h_prev, slot * h_row_bytes);
                 memcpy_d2d_async(h_dst, h_src, h_row_bytes, stream)?;
-                if pending.topk_layers_captured == 0x1f {
+                if seq.topk_layers_captured == 0x1f {
                     for layer in 0..DFLY_LAYERS {
                         let src = DevicePtr::from_buf_offset(
                             &d.bufs.topk_rows,
-                            (layer * DFLY_MAX_VERIFY + j) * idx_row_bytes,
+                            (layer * DFLY_MAX_VERIFY_TOTAL + cap_row) * idx_row_bytes,
                         );
                         let dst = DeviceMutPtr::from_buf_offset(
                             &d.bufs.topk_prev,
-                            layer * idx_row_bytes,
+                            (slot * DFLY_LAYERS + layer) * idx_row_bytes,
                         );
                         memcpy_d2d_async(dst, src, idx_row_bytes, stream)?;
                     }
-                    d.host.topk_prev_layers = 0x1f;
+                    d.host.topk_prev_layers[slot] = 0x1f;
                 } else {
-                    d.host.topk_prev_layers = 0;
+                    d.host.topk_prev_layers[slot] = 0;
                 }
             }
         }
-
-        // Engram rolling 3-token history: replay the tokens whose KV positions were actually
-        // committed (verify input rows 0..=j = `[bonus]` followed by accepted drafts
-        // `sync_tokens[0..j]`; `verify[j]` is not in KV yet) and store the result in the
-        // committed output state slot (`out_state_slots[j]`), which is the slot the engine
-        // assigns to the sequence for the next round (state slots rotate every MTP round).
-        let eng_slot = pending
-            .out_slots
-            .get(j)
-            .copied()
-            .filter(|&s| s >= 0)
-            .unwrap_or(pending.engram_slot);
-        if eng_slot >= 0 && (eng_slot as usize) < self.engram_hist.len() {
-            let mut hist = pending.pre_engram;
-            hist = [hist[1], hist[2], pending.bonus];
-            for t in 0..j {
-                if let Some(&tok) = sync.sync_tokens.get(t) {
-                    hist = [hist[1], hist[2], tok];
+        for i in 0..batch {
+            let seq = &pending.seqs[i];
+            let j = accepts[i];
+            let accepted = j + 1;
+            let out_slot = seq
+                .out_slots
+                .get(j)
+                .copied()
+                .filter(|&s| s >= 0)
+                .unwrap_or(seq.engram_slot);
+            if out_slot >= 0 && (out_slot as usize) < self.engram_hist.len() {
+                let mut hist = seq.pre_engram;
+                hist = [hist[1], hist[2], seq.bonus];
+                let row_base = i * (k + 1);
+                for t in 0..j {
+                    if let Some(&tok) = sync.sync_tokens.get(row_base + t) {
+                        hist = [hist[1], hist[2], tok];
+                    }
+                }
+                self.engram_hist[out_slot as usize] = hist;
+            }
+            // IndexPool rollback: rebuild the persistent pool/tail state for the accepted prefix.
+            if let Some(pre) = seq.pre_indexer {
+                if accepted < num_verify {
+                    self.dfly_rebuild_indexer_state(pre, accepted, &pending, i, stream)?;
+                } else if accepted == num_verify {
+                    if let Some(bank) = seq.pre_bank
+                        && let Some(st) = self.indexer_banks.get(bank)
+                        && st.next_pos != pre.next_pos + accepted
+                    {
+                        bail!(
+                            "DFly verify IndexPool state mismatch (seq {i}): next_pos={} expected {}",
+                            st.next_pos,
+                            pre.next_pos + accepted
+                        );
+                    }
                 }
             }
-            self.engram_hist[eng_slot as usize] = hist;
-        }
-
-        // IndexPool rollback: rebuild the persistent pool/tail state for the accepted prefix.
-        if let Some(pre) = pending.pre_indexer
-            && accepted < num_verify
-        {
-            self.dfly_rebuild_indexer_state(pre, accepted, &pending, stream)?;
-        } else if let Some(pre) = pending.pre_indexer
-            && accepted == num_verify
-        {
-            // The verify forward advanced all DSA layers by exactly num_verify == accepted tokens;
-            // keep that committed state (invariant check against the pre-state).
-            if let Some(st) = self.indexer_state
-                && st.next_pos != pre.next_pos + accepted
+            if let Some(bank) = seq.pre_bank
+                && out_slot >= 0
             {
-                bail!(
-                    "DFly verify IndexPool state mismatch: next_pos={} expected {}",
-                    st.next_pos,
-                    pre.next_pos + accepted
-                );
+                self.bind_indexer_slot(out_slot, bank)?;
             }
         }
         Ok(())
     }
 
-    /// Rebuilds every DSA layer's pooled keys + tail rows for `accepted` tokens using the pre-tail
-    /// snapshot and per-token `ik` rows saved during the verify forward.
     fn dfly_rebuild_indexer_state(
         &mut self,
         pre: super::types::IndexerState,
         accepted: usize,
         pending: &VerifyPending,
+        seq_idx: usize,
         stream: OnecatStream,
     ) -> Result<()> {
-        if pending.ik_layers_captured != 0x0fff || pending.pre_tail_layers_captured != 0x0fff {
+        let seq_pending = pending
+            .seqs
+            .get(seq_idx)
+            .ok_or_else(|| anyhow::anyhow!("DFly rollback missing pending seq {seq_idx}"))?;
+        if seq_pending.ik_layers_captured != 0x0fff
+            || seq_pending.pre_tail_layers_captured != 0x0fff
+        {
             bail!(
-                "DFly IndexPool rollback requires all 12 DSA layers (ik={:#x} pre_tail={:#x})",
-                pending.ik_layers_captured,
-                pending.pre_tail_layers_captured
+                "DFly IndexPool rollback requires all 12 DSA layers (seq {seq_idx}, ik={:#x}, pre_tail={:#x})",
+                seq_pending.ik_layers_captured,
+                seq_pending.pre_tail_layers_captured
             );
         }
         let d = self.dfly.as_ref().ok_or_else(|| anyhow::anyhow!("DFly state missing"))?;
@@ -1008,6 +1135,9 @@ impl super::Hy41FlashRank {
             .indexer
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("DFly rollback requires IndexPool buffers"))?;
+        let bank = seq_pending
+            .pre_bank
+            .ok_or_else(|| anyhow::anyhow!("DFly rollback requires an IndexPool bank"))?;
         let hd = HY41_INDEX_HEAD_DIM;
         let row_bytes = hd * 2;
         let tail_count = pre.tail_count;
@@ -1027,11 +1157,12 @@ impl super::Hy41FlashRank {
                 .as_ref()
                 .ok_or_else(|| anyhow::anyhow!("DFly rollback missing indexer weights layer {il}"))?;
             let iw = *iw;
-            // ext = pre_tail[slot][0..tail_count] ++ ik_rows[slot][0..accepted]
             if tail_count > 0 {
                 let src = DevicePtr::from_buf_offset(
                     &d.bufs.pre_tail,
-                    slot * HY41_INDEX_KPOOL * row_bytes,
+                    (seq_idx * HY41_DSA_LAYERS.len() + slot)
+                        * HY41_INDEX_KPOOL
+                        * row_bytes,
                 );
                 tensor_slice_copy_fp16(
                     &OnecatSliceCopyDesc {
@@ -1049,7 +1180,9 @@ impl super::Hy41FlashRank {
             }
             let ik_src = DevicePtr::from_buf_offset(
                 &d.bufs.ik_rows,
-                slot * DFLY_MAX_VERIFY * row_bytes,
+                (seq_idx * HY41_DSA_LAYERS.len() + slot)
+                    * DFLY_MAX_VERIFY
+                    * row_bytes,
             );
             let ext_dst = DeviceMutPtr::from_buf_offset(&ib.d_idx_ik_ext, tail_count * row_bytes);
             tensor_slice_copy_fp16(
@@ -1066,7 +1199,8 @@ impl super::Hy41FlashRank {
                 stream,
             )?;
             if groups > 0 {
-                let pooled_off = (slot * ib.max_pools + pre.n_pools) * hd * 2;
+                let pooled_off =
+                    ib.pooled_layer_offset_bytes(bank, slot) + pre.n_pools * hd * 2;
                 indexer_pool_fp16(
                     &OnecatHy41IndexerPoolDesc {
                         ik: ib.d_idx_ik_ext.as_ptr(),
@@ -1084,8 +1218,6 @@ impl super::Hy41FlashRank {
                     },
                     stream,
                 )?;
-                // VLM rollback: pooled keys written by the rolled-back group range must be
-                // re-roped with the same 3D-MRoPE/delta convention as the verify forward.
                 if self.mrope_pool_active {
                     if let Some(ref tab) = self.mrope_pool_table {
                         onecat_ops::vision::hy41_indexer_pool_mrope_fix_fp16(
@@ -1094,7 +1226,7 @@ impl super::Hy41FlashRank {
                             DevicePtr::from_buf(tab),
                             self.mrope_pool_tab_len as i32,
                             self.mrope_pool_tab_len as i32,
-                            pending.pool_delta,
+                            seq_pending.pool_delta,
                             self.bufs.max_positions as i32,
                             pre.n_pools as i32,
                             groups as i32,
@@ -1105,7 +1237,7 @@ impl super::Hy41FlashRank {
             }
             if rem > 0 {
                 let src_off = groups * HY41_INDEX_KPOOL * row_bytes;
-                let dst_off = slot * HY41_INDEX_KPOOL * row_bytes;
+                let dst_off = ib.tail_layer_offset_bytes(bank, slot);
                 let src = DevicePtr::from_buf_offset(&ib.d_idx_ik_ext, src_off);
                 let dst = DeviceMutPtr::from_buf_offset(&ib.d_idx_tail_ik, dst_off);
                 tensor_slice_copy_fp16(
@@ -1123,11 +1255,14 @@ impl super::Hy41FlashRank {
                 )?;
             }
         }
-        self.indexer_state = Some(super::types::IndexerState {
+        let new_state = super::types::IndexerState {
             n_pools: pre.n_pools + groups,
             tail_count: rem,
             next_pos: pre.next_pos + accepted,
-        });
+        };
+        if let Some(state) = self.indexer_banks.get_mut(bank) {
+            *state = new_state;
+        }
         Ok(())
     }
 
@@ -1135,61 +1270,12 @@ impl super::Hy41FlashRank {
     /// after a target prefill chunk finishes. Called from `ModelRunner::mtp_prefill_sync`.
     pub(super) fn dfly_prefill_sync(
         &mut self,
-        input: &crate::StepInput,
-        stream: OnecatStream,
+        _input: &crate::StepInput,
+        _stream: OnecatStream,
     ) -> Result<()> {
-        let Some(d) = self.dfly.as_mut() else {
-            return Ok(());
-        };
-        let num_seqs = input.num_seqs.max(0) as usize;
-        let produces = &input.mtp_produces_output;
-        let slots = &input.mtp_seq_slots;
-        if produces.is_empty() {
-            return Ok(());
-        }
-        let captured_rows = d.host.capture_rows.clone();
-        let topk_last = d.host.topk_layers_last;
-        let h_row_bytes = HY41_HIDDEN * 2;
-        let idx_row_bytes = HY41_INDEX_MAX_SEL * 4;
-        for s in 0..num_seqs {
-            if !produces.get(s).copied().unwrap_or(false) {
-                continue;
-            }
-            let slot = slots.get(s).copied().unwrap_or(-1);
-            if slot < 0 {
-                continue;
-            }
-            if slot as usize >= DFLY_MAX_BATCH {
-                bail!("DFly mtp_seq_slot {slot} >= max batch {DFLY_MAX_BATCH}");
-            }
-            if captured_rows.len() != num_seqs {
-                bail!(
-                    "DFly prefill_sync capture rows {} != num_seqs {num_seqs}",
-                    captured_rows.len()
-                );
-            }
-            let cap_idx = s;
-            let h_src = DevicePtr::from_buf_offset(&d.bufs.h_rows, cap_idx * h_row_bytes);
-            let h_dst = DeviceMutPtr::from_buf_offset(&d.bufs.h_prev, slot as usize * h_row_bytes);
-            memcpy_d2d_async(h_dst, h_src, h_row_bytes, stream)?;
-            if topk_last == 0x1f {
-                for layer in 0..DFLY_LAYERS {
-                    let src = DevicePtr::from_buf_offset(
-                        &d.bufs.topk_rows,
-                        (layer * DFLY_MAX_VERIFY + cap_idx) * idx_row_bytes,
-                    );
-                    let dst = DeviceMutPtr::from_buf_offset(
-                        &d.bufs.topk_prev,
-                        layer * idx_row_bytes,
-                    );
-                    memcpy_d2d_async(dst, src, idx_row_bytes, stream)?;
-                }
-                d.host.topk_prev_layers = 0x1f;
-            } else {
-                d.host.topk_prev_layers = 0;
-            }
-        }
+        // Captured hidden/top-k draft snapshots are saved per MTP slot by `dfly_after_forward`
+        // for every MTP-eligible sequence in the step, so no post-sample copy is needed here.
         Ok(())
     }
-}
 
+}

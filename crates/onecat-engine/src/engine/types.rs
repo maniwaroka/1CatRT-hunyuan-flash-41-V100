@@ -112,6 +112,10 @@ pub(super) struct LookaheadPlan {
 
 pub(super) struct StepDispatch {
     pub(super) input: StepInput,
+    /// Stable request IDs matching `input.state_slots` order.
+    pub(super) seq_ids: Vec<u64>,
+    /// Stable request IDs of every active running sequence at dispatch time.
+    pub(super) active_seq_ids: Vec<u64>,
     pub(super) next_tokens: Vec<i32>,
     pub(super) graph_bucket: Option<usize>,
     pub(super) lookahead: Option<LookaheadPlan>,
@@ -142,6 +146,10 @@ pub(super) type BtRecyclePool = Arc<Mutex<Vec<Vec<i32>>>>;
 
 pub(super) struct MtpRoundDispatch {
     pub(super) round: MtpRoundInput,
+    /// Stable request IDs matching the round's sequence order.
+    pub(super) seq_ids: Vec<u64>,
+    /// Stable request IDs of every active running sequence at dispatch time.
+    pub(super) active_seq_ids: Vec<u64>,
     pub(super) bucket: Option<usize>,
     pub(super) sampling: Vec<SamplingParams>,
     pub(super) penalty_csr: Option<Arc<PenaltyHistoryCsr>>,

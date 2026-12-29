@@ -220,6 +220,7 @@ pub(crate) fn build_l3_prefix_status(m: Option<L3PrefixMetrics>, dir: &str) -> V
                 "read_bytes": m.read_bytes,
                 "evictions": m.evictions,
                 "last_hit_ms": m.last_hit_ms,
+                "chain_boundaries": m.chain_boundaries,
             })
         },
     )
@@ -274,4 +275,5 @@ pub(super) fn append_l3_prefix_telemetry(out: &mut String, escaped: &str, l3: &L
         l3.evictions,
         l3.last_hit_ms,
     );
+
 }

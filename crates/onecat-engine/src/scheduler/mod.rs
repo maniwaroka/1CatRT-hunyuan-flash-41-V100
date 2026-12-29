@@ -181,6 +181,9 @@ pub struct ScheduledStep {
     pub split_save: Option<(i32, i32, i32)>,
     /// Logical GDN slots released by finished/cancelled/preempted sequences since the previous step.
     pub released_gdn_slots: Vec<i32>,
+    /// Stable request IDs of every currently active (running) sequence, used by model runners
+    /// that key per-sequence persistent state (Hy4.1 IndexPool banks) by request ID.
+    pub active_seq_ids: Vec<u64>,
     /// `(src_active, dst_prefix, token_count)` window tails saved before those slots are released.
     pub tail_saves: Vec<(i32, i32, i32)>,
     /// L1 -> L2 HiCache DMA eviction ops queued while allocating KV blocks for this step.
@@ -241,6 +244,8 @@ pub struct ScheduledMtpRound {
     pub all_pure_greedy: bool,
     /// Logical GDN slots released by finished/cancelled/preempted sequences since the previous step.
     pub released_gdn_slots: Vec<i32>,
+    /// Stable request IDs of every currently active (running) sequence.
+    pub active_seq_ids: Vec<u64>,
     /// `(src_active, dst_prefix, token_count)` window tails saved before those slots are released.
     pub tail_saves: Vec<(i32, i32, i32)>,
     /// L1 -> L2 HiCache DMA eviction ops queued while allocating MTP verify KV blocks.
@@ -313,6 +318,9 @@ pub struct ContinuousScheduler {
     /// unless `--l3-nvme-gb > 0 --l3-nvme-dir <dir>` enabled it on a supported runner.
     pub(super) l3_cfg: Option<crate::engine::l3_prefix::L3PlanConfig>,
     pub(super) l3_disk: Option<L3DiskCache>,
+    /// Endpoint L3 saves whose background SSD writer is still running; drained non-blockingly
+    /// on admissions/commits once their final sum file appears.
+    pub(super) pending_l3_commits: Vec<u64>,
     pub(super) free_mtp_slots: VecDeque<i32>,
     pub(super) max_concurrency: usize,
     pub(super) prefill_chunk: usize,
@@ -328,6 +336,9 @@ pub struct ContinuousScheduler {
     policy: policy::StepBudgetController,
     pub(super) uses_physical_kv_positions: bool,
     pub(super) supports_dynamic_k: bool,
+    /// Hy4.1 keeps one shared multimodal MRoPE/IndexPool state, so a VLM request must run
+    /// alone (scheduler never batches it with another sequence).
+    pub(super) exclusive_multimodal_batches: bool,
     pub(super) uses_ngram_prefix_seed: bool,
     /// Native shifted-MTP KV is part of each hybrid checkpoint's physical block payload.
     pub(super) mtp_prefix_next: bool,
@@ -399,6 +410,7 @@ impl ContinuousScheduler {
             pending_hicache_prefetch: Vec::new(),
             l3_cfg: None,
             l3_disk: None,
+            pending_l3_commits: Vec::new(),
             free_mtp_slots,
             max_concurrency: max_conc,
             prefill_chunk: prefill_chunk.max(1),
@@ -414,6 +426,7 @@ impl ContinuousScheduler {
             policy: policy::StepBudgetController::default(),
             uses_physical_kv_positions: false,
             supports_dynamic_k: true,
+            exclusive_multimodal_batches: false,
             uses_ngram_prefix_seed: false,
             mtp_prefix_next: false,
             eos_token_ids,
@@ -453,6 +466,10 @@ impl ContinuousScheduler {
         let caps = family.capabilities();
         self.uses_physical_kv_positions = caps.uses_physical_kv_positions;
         self.supports_dynamic_k = caps.supports_dynamic_k;
+        self.exclusive_multimodal_batches = family == ModelFamily::Hy41Flash;
+        if family == ModelFamily::Hy41Flash {
+            self.adaptive_spec.enable_hy41_tuning();
+        }
         self
     }
 
@@ -951,6 +968,7 @@ impl ContinuousScheduler {
         };
         if let Err(e) = self.kv_pool.register_sequence(temp_id, &[], false) {
             self.free_gdn_slots.push_back(gdn_slot);
+            self.pending_released_gdn_slots.push(gdn_slot);
             return Err(e);
         }
         let slots = match self.kv_pool.append_slots(temp_id, token_len) {
@@ -958,6 +976,7 @@ impl ContinuousScheduler {
             Err(e) => {
                 self.kv_pool.free_sequence(temp_id);
                 self.free_gdn_slots.push_back(gdn_slot);
+                self.pending_released_gdn_slots.push(gdn_slot);
                 return Err(e);
             }
         };
@@ -1099,6 +1118,17 @@ impl ContinuousScheduler {
             && !self.free_gdn_slots.is_empty()
             && !self.waiting.is_empty()
         {
+            // Multimodal (vision / 3D MRoPE) requests use single-sequence MRoPE tables and
+            // IndexPool pooled-key state; keep them exclusive so multi-sequence batches can
+            // never mix a VLM sequence with another request.
+            if self.exclusive_multimodal_batches
+                && self
+                    .running
+                    .iter()
+                    .any(|s| !s.req.vision_images.is_empty() || s.req.mrope_positions.is_some())
+            {
+                break;
+            }
             let Some(best_idx) = self.select_next_waiting_idx() else {
                 // An idle engine takes no step that would make the copies and free their blocks.
                 if self.running.is_empty()
@@ -1109,6 +1139,13 @@ impl ContinuousScheduler {
                 }
                 break;
             };
+            if self.exclusive_multimodal_batches
+                && (!self.waiting[best_idx].req.vision_images.is_empty()
+                    || self.waiting[best_idx].req.mrope_positions.is_some())
+                && !self.running.is_empty()
+            {
+                break;
+            }
             let Some(entry) = self.waiting.remove(best_idx) else {
                 break;
             };

@@ -62,7 +62,7 @@ pub(super) const DFLY_LC_INTER: usize = 3072;
 pub(super) const DFLY_LC_SLOTS: usize = 7;
 pub(super) const DFLY_CONF_IN: usize = 3200;
 pub(super) const DFLY_MAX_STEPS: usize = 7;
-pub(super) const DFLY_MAX_BATCH: usize = 1;
+pub(super) const DFLY_MAX_BATCH: usize = 2;
 /// Logical scheduler state slots reported by Hy41FlashRank. With DFly MTP each round allocates
 /// `k+1` candidate slots per active sequence plus one held decode-frontier slot; Hy4.1 has no
 /// recurrent GDN state so this only sizes the scheduler's slot-ID pool (no VRAM cost).
@@ -75,8 +75,10 @@ pub(super) fn state_slot_count(max_batch: usize, dfly: bool) -> usize {
     }
 }
 
-/// Draft block width (k) + 1 verify tokens.
+/// Draft block width (k) + 1 verify tokens per sequence.
 pub(super) const DFLY_MAX_VERIFY: usize = DFLY_MAX_STEPS + 1;
+/// Total verify rows for a full batch (both sequences).
+pub(super) const DFLY_MAX_VERIFY_TOTAL: usize = DFLY_MAX_VERIFY * DFLY_MAX_BATCH;
 /// Maximum union keys for draft attention: target top-2048 history + causal block.
 pub(super) const DFLY_UNION_CAP: usize = HY41_INDEX_MAX_SEL + DFLY_MAX_STEPS;
 /// Dense causal draft path is used while the anchor position is `<= index_topk` (the target
@@ -688,13 +690,13 @@ pub(super) fn scratch_bytes() -> u64 {
         + 3 * f16(HY41_HIDDEN) // lc_en, lc_h, embed_prev
         + 2 * f16(2 * HY41_HIDDEN) // lc_cat, lc_gu
         + f16(DFLY_LC_RANK) // lc_low
-        + f16(HY41_HIDDEN) // h_prev
-        + i32b(DFLY_LAYERS * HY41_INDEX_MAX_SEL) // topk_prev
-        + i32b(DFLY_LAYERS * DFLY_MAX_VERIFY * HY41_INDEX_MAX_SEL) // topk_rows
-        + f16(DFLY_MAX_VERIFY * HY41_HIDDEN) // h_rows
-        + f16(HY41_DSA_LAYERS.len() * DFLY_MAX_VERIFY * HY41_INDEX_HEAD_DIM) // ik_rows
-        + f16(HY41_DSA_LAYERS.len() * HY41_INDEX_KPOOL * HY41_INDEX_HEAD_DIM) // pre_tail
-        + i32b(DFLY_MAX_VERIFY) // verify_ids
+        + f16(DFLY_MAX_BATCH * HY41_HIDDEN) // h_prev
+        + i32b(DFLY_MAX_BATCH * DFLY_LAYERS * HY41_INDEX_MAX_SEL) // topk_prev
+        + i32b(DFLY_LAYERS * DFLY_MAX_VERIFY_TOTAL * HY41_INDEX_MAX_SEL) // topk_rows
+        + f16(DFLY_MAX_VERIFY_TOTAL * HY41_HIDDEN) // h_rows
+        + f16(DFLY_MAX_BATCH * HY41_DSA_LAYERS.len() * DFLY_MAX_VERIFY * HY41_INDEX_HEAD_DIM) // ik_rows
+        + f16(DFLY_MAX_BATCH * HY41_DSA_LAYERS.len() * HY41_INDEX_KPOOL * HY41_INDEX_HEAD_DIM) // pre_tail
+        + i32b(DFLY_MAX_VERIFY_TOTAL) // verify_ids
         + i32b(DFLY_VERIFY_UNION_CAP) // verify_union_pos
         + i32b(DFLY_MAX_VERIFY * HY41_INDEX_MAX_SEL) // verify_union_row_idx
         + i32b(1) // verify_union_count
@@ -788,25 +790,35 @@ impl DflyBuffers {
             lc_h: dalloc(sess, f2(HY41_HIDDEN), stream)?,
             lc_low: dalloc(sess, f2(DFLY_LC_RANK), stream)?,
             embed_prev: dalloc(sess, f2(h), stream)?,
-            h_prev: dalloc(sess, f2(h), stream)?,
-            topk_prev: dalloc(sess, f4(DFLY_LAYERS * HY41_INDEX_MAX_SEL), stream)?,
-            topk_rows: dalloc(
+            h_prev: dalloc(sess, f2(DFLY_MAX_BATCH * h), stream)?,
+            topk_prev: dalloc(
                 sess,
-                f4(DFLY_LAYERS * DFLY_MAX_VERIFY * HY41_INDEX_MAX_SEL),
+                f4(DFLY_MAX_BATCH * DFLY_LAYERS * HY41_INDEX_MAX_SEL),
                 stream,
             )?,
-            h_rows: dalloc(sess, f2(DFLY_MAX_VERIFY * h), stream)?,
+            topk_rows: dalloc(
+                sess,
+                f4(DFLY_LAYERS * DFLY_MAX_VERIFY_TOTAL * HY41_INDEX_MAX_SEL),
+                stream,
+            )?,
+            h_rows: dalloc(sess, f2(DFLY_MAX_VERIFY_TOTAL * h), stream)?,
             ik_rows: dalloc(
                 sess,
-                f2(HY41_DSA_LAYERS.len() * DFLY_MAX_VERIFY * HY41_INDEX_HEAD_DIM),
+                f2(DFLY_MAX_BATCH
+                    * HY41_DSA_LAYERS.len()
+                    * DFLY_MAX_VERIFY
+                    * HY41_INDEX_HEAD_DIM),
                 stream,
             )?,
             pre_tail: dalloc(
                 sess,
-                f2(HY41_DSA_LAYERS.len() * HY41_INDEX_KPOOL * HY41_INDEX_HEAD_DIM),
+                f2(DFLY_MAX_BATCH
+                    * HY41_DSA_LAYERS.len()
+                    * HY41_INDEX_KPOOL
+                    * HY41_INDEX_HEAD_DIM),
                 stream,
             )?,
-            verify_ids: dalloc(sess, f4(DFLY_MAX_VERIFY), stream)?,
+            verify_ids: dalloc(sess, f4(DFLY_MAX_VERIFY_TOTAL), stream)?,
             verify_union_pos: dalloc(sess, f4(DFLY_VERIFY_UNION_CAP), stream)?,
             verify_union_row_idx: dalloc(
                 sess,
@@ -818,43 +830,59 @@ impl DflyBuffers {
     }
 }
 
+/// Per-sequence state for one target verify forward.
+#[derive(Debug, Clone)]
+pub(super) struct VerifySeqPending {
+    /// Anchor/bonus input token (verify row 0, committed at position `base_kv_len`).
+    pub(super) bonus: i32,
+    pub(super) pre_indexer: Option<super::types::IndexerState>,
+    /// IndexPool bank used by the verify forward for this sequence.
+    pub(super) pre_bank: Option<usize>,
+    /// Committed input state slot used by the verify forward (Engram history key).
+    pub(super) engram_slot: i32,
+    /// Candidate output state slots `[k+1]`; after acceptance `j`, slot `j` becomes the
+    /// sequence's committed slot for the next round.
+    pub(super) out_slots: Vec<i32>,
+    pub(super) pre_engram: [i32; 3],
+    /// 1D M-RoPE position delta used by the verify forward (0 for text-only); needed by the
+    /// IndexPool rollback to re-apply the MRoPE pooled-key fix with the same delta.
+    pub(super) pool_delta: i32,
+    pub(super) topk_layers_captured: u8,
+    pub(super) ik_layers_captured: u16,
+    pub(super) pre_tail_layers_captured: u16,
+}
+
 /// Per-forward capture request (set by `execute_dfly_round` before the target verify pass, or
 /// implicitly from `logit_token_indices` during prefill steps).
 #[derive(Debug, Clone)]
 pub(super) struct VerifyPending {
-    k: usize,
-    num_verify: usize,
-    /// Anchor/bonus input token (verify row 0, committed at position `base_kv_len`).
-    bonus: i32,
-    pre_indexer: Option<super::types::IndexerState>,
-    /// Committed input state slot used by the verify forward (Engram history key).
-    engram_slot: i32,
-    /// Candidate output state slots `[k+1]`; after acceptance `j`, slot `j` becomes the
-    /// sequence's committed slot for the next round.
-    out_slots: Vec<i32>,
-    pre_engram: [i32; 3],
-    /// 1D M-RoPE position delta used by the verify forward (0 for text-only); needed by the
-    /// IndexPool rollback to re-apply the MRoPE pooled-key fix with the same delta.
-    pool_delta: i32,
-    topk_layers_captured: u8,
-    ik_layers_captured: u16,
-    pre_tail_layers_captured: u16,
+    pub(super) k: usize,
+    pub(super) num_verify: usize,
+    pub(super) batch: usize,
+    pub(super) seqs: Vec<VerifySeqPending>,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct DflyHost {
-    capture_rows: Vec<i32>,
-    topk_layers_captured: Cell<u8>,
-    ik_layers_captured: Cell<u16>,
-    pre_tail_layers_captured: Cell<u16>,
+    /// Step-token row indices captured from `d_hidden` / `d_idx_sel`.
+    pub(super) capture_rows: Vec<i32>,
+    /// Owning step sequence index for each capture row.
+    pub(super) capture_seq_idx: Vec<usize>,
+    /// Stable MTP batch slot for each capture row (non-verify forwards; -1 = skip saving).
+    pub(super) capture_slots: Vec<i32>,
+    /// Per-step-sequence bitmask of target index layers whose top-k row was captured.
+    pub(super) capture_topk_layers: Cell<[u8; DFLY_MAX_BATCH]>,
+    /// Per-verify-sequence masks for IndexPool rollback capture.
+    pub(super) ik_layers_captured: Cell<[u16; DFLY_MAX_BATCH]>,
+    pub(super) pre_tail_layers_captured: Cell<[u16; DFLY_MAX_BATCH]>,
     /// `Some` while a target verify forward is in flight / awaiting `execute_mtp_sync`.
-    verify_pending: Option<VerifyPending>,
-    /// Last prefill/target forward capture summary used by `mtp_prefill_sync`.
-    topk_layers_last: u8,
-    ik_layers_last: u16,
-    pre_tail_layers_last: u16,
-    /// Number of valid `d_dfly_topk_prev` rows (5 when the last saved state carried snapshots).
-    topk_prev_layers: u8,
+    pub(super) verify_pending: Option<VerifyPending>,
+    /// Last prefill/target forward capture summary (legacy observability fields).
+    pub(super) topk_layers_last: u8,
+    pub(super) ik_layers_last: u16,
+    pub(super) pre_tail_layers_last: u16,
+    /// Per-MTP-slot bitmask of target index layers available in `topk_prev` (0x1f = all 5).
+    pub(super) topk_prev_layers: [u8; DFLY_MAX_BATCH],
 }
 
 pub(crate) struct DflyState {
@@ -923,26 +951,77 @@ impl super::Hy41FlashRank {
         &mut self,
         logit_token_indices: Option<&[i32]>,
         num_tokens: usize,
+        mtp_seq_slots: &[i32],
     ) -> Result<()> {
         let Some(d) = self.dfly.as_mut() else {
             return Ok(());
         };
-        let verify = d.host.verify_pending.as_ref().map(|v| v.num_verify);
-        let rows: Vec<i32> = if let Some(nv) = verify {
-            if nv > num_tokens || nv > DFLY_MAX_VERIFY {
-                bail!("DFly verify rows {nv} exceed tokens {num_tokens}/cap {DFLY_MAX_VERIFY}");
+        let verify = d
+            .host
+            .verify_pending
+            .as_ref()
+            .map(|v| (v.batch, v.num_verify));
+        let mut rows: Vec<i32> = Vec::new();
+        let mut seq_idx: Vec<usize> = Vec::new();
+        let mut slots: Vec<i32> = Vec::new();
+        if let Some((batch, nv)) = verify {
+            let total = batch * nv;
+            if total > num_tokens || total > DFLY_MAX_VERIFY_TOTAL {
+                bail!(
+                    "DFly verify rows {total} exceed tokens {num_tokens}/cap {DFLY_MAX_VERIFY_TOTAL}"
+                );
             }
-            (0..nv as i32).collect()
+            rows.extend(0..total as i32);
+            seq_idx.extend((0..total).map(|r| r / nv.max(1)));
+            slots.resize(total, -1);
+        } else if !mtp_seq_slots.is_empty() {
+            // Multi-sequence steps: capture one final-token row per MTP-eligible sequence.
+            let empty_logits = logit_token_indices.is_some_and(|idx| idx.is_empty());
+            if !empty_logits {
+                for (s, &slot) in mtp_seq_slots.iter().enumerate() {
+                    if slot < 0 {
+                        continue;
+                    }
+                    if slot as usize >= DFLY_MAX_BATCH {
+                        bail!(
+                            "DFly mtp_seq_slot {slot} >= max batch {DFLY_MAX_BATCH} (seq {s})"
+                        );
+                    }
+                    let row = match logit_token_indices {
+                        Some(idx) => idx.get(s).copied().ok_or_else(|| {
+                            anyhow::anyhow!(
+                                "DFly capture: logit_token_indices len {} < MTP seq {s}",
+                                idx.len()
+                            )
+                        })?,
+                        None if num_tokens == mtp_seq_slots.len() => s as i32,
+                        None => {
+                            bail!(
+                                "DFly capture: one token per sequence expected for decode capture"
+                            );
+                        }
+                    };
+                    rows.push(row);
+                    seq_idx.push(s);
+                    slots.push(slot);
+                }
+            }
         } else {
-            match logit_token_indices {
+            // Legacy/manual single-sequence path (no MTP slot metadata).
+            let legacy_rows = match logit_token_indices {
                 Some(idx) => idx.to_vec(),
                 None if num_tokens == 1 => vec![0],
                 None => (0..num_tokens as i32).collect(),
+            };
+            if legacy_rows.len() == 1 {
+                rows.push(legacy_rows[0]);
+                seq_idx.push(0);
+                slots.push(0);
             }
-        };
-        if rows.len() > DFLY_MAX_VERIFY {
+        }
+        if rows.len() > DFLY_MAX_VERIFY_TOTAL {
             bail!(
-                "DFly capture rows {} exceed capacity {DFLY_MAX_VERIFY} (max batch 1/max steps 7)",
+                "DFly capture rows {} exceed capacity {DFLY_MAX_VERIFY_TOTAL}",
                 rows.len()
             );
         }
@@ -952,13 +1031,20 @@ impl super::Hy41FlashRank {
             }
         }
         d.host.capture_rows = rows;
-        d.host.topk_layers_captured.set(0);
-        d.host.ik_layers_captured.set(0);
-        d.host.pre_tail_layers_captured.set(0);
+        d.host.capture_seq_idx = seq_idx;
+        d.host.capture_slots = slots;
+        d.host
+            .capture_topk_layers
+            .set([0u8; DFLY_MAX_BATCH]);
+        d.host
+            .ik_layers_captured
+            .set([0u16; DFLY_MAX_BATCH]);
+        d.host
+            .pre_tail_layers_captured
+            .set([0u16; DFLY_MAX_BATCH]);
         Ok(())
     }
 
-    /// Copies the captured final-norm hidden rows from `d_hidden` into `d_dfly_h_rows[cap_idx]`.
     pub(super) fn dfly_capture_hidden(&self, stream: OnecatStream) -> Result<()> {
         let Some(d) = self.dfly.as_ref() else {
             return Ok(());
@@ -984,44 +1070,57 @@ impl super::Hy41FlashRank {
         Ok(())
     }
 
-    /// Publishes the capture counters after a forward completes and, for non-verify forwards with a
-    /// single captured row (prefill chunks and fallback single-token decode steps), saves that
-    /// row's hidden + top-k snapshot as the next draft state for the single DFly batch slot.
+    /// Publishes the capture counters after a forward completes and, for non-verify forwards,
+    /// saves every captured MTP-eligible sequence's hidden + top-k snapshot into its draft slot.
     pub(super) fn dfly_after_forward(&mut self, stream: OnecatStream) -> Result<()> {
         let Some(d) = self.dfly.as_mut() else {
             return Ok(());
         };
-        let topk_hit = d.host.topk_layers_captured.get();
-        d.host.topk_layers_last = topk_hit;
-        d.host.ik_layers_last = d.host.ik_layers_captured.get();
-        d.host.pre_tail_layers_last = d.host.pre_tail_layers_captured.get();
+        let topk_hit = d.host.capture_topk_layers.get();
+        let ik_hit = d.host.ik_layers_captured.get();
+        let pre_hit = d.host.pre_tail_layers_captured.get();
+        d.host.topk_layers_last = topk_hit[0];
+        d.host.ik_layers_last = ik_hit[0];
+        d.host.pre_tail_layers_last = pre_hit[0];
         if let Some(v) = d.host.verify_pending.as_mut() {
-            v.topk_layers_captured = topk_hit;
-            v.ik_layers_captured = d.host.ik_layers_captured.get();
-            v.pre_tail_layers_captured = d.host.pre_tail_layers_captured.get();
+            for b in 0..v.batch.min(DFLY_MAX_BATCH) {
+                v.seqs[b].topk_layers_captured = topk_hit[b];
+                v.seqs[b].ik_layers_captured = ik_hit[b];
+                v.seqs[b].pre_tail_layers_captured = pre_hit[b];
+            }
             return Ok(());
         }
-        if d.host.capture_rows.len() == 1 {
-            let h_row_bytes = HY41_HIDDEN * 2;
-            let idx_row_bytes = HY41_INDEX_MAX_SEL * 4;
-            let src = DevicePtr::from_buf_offset(&d.bufs.h_rows, 0);
-            let dst = DeviceMutPtr::from_buf_offset(&d.bufs.h_prev, 0);
+        if d.host.capture_rows.is_empty() {
+            return Ok(());
+        }
+        let h_row_bytes = HY41_HIDDEN * 2;
+        let idx_row_bytes = HY41_INDEX_MAX_SEL * 4;
+        for cap_idx in 0..d.host.capture_rows.len() {
+            let slot = d.host.capture_slots.get(cap_idx).copied().unwrap_or(-1);
+            if slot < 0 || slot as usize >= DFLY_MAX_BATCH {
+                continue;
+            }
+            let slot = slot as usize;
+            let owner = d.host.capture_seq_idx.get(cap_idx).copied().unwrap_or(0);
+            let src = DevicePtr::from_buf_offset(&d.bufs.h_rows, cap_idx * h_row_bytes);
+            let dst = DeviceMutPtr::from_buf_offset(&d.bufs.h_prev, slot * h_row_bytes);
             memcpy_d2d_async(dst, src, h_row_bytes, stream)?;
-            if topk_hit == 0x1f {
+            let mask = topk_hit.get(owner).copied().unwrap_or(0);
+            if mask == 0x1f {
                 for layer in 0..DFLY_LAYERS {
                     let src = DevicePtr::from_buf_offset(
                         &d.bufs.topk_rows,
-                        (layer * DFLY_MAX_VERIFY) * idx_row_bytes,
+                        (layer * DFLY_MAX_VERIFY_TOTAL + cap_idx) * idx_row_bytes,
                     );
                     let dst = DeviceMutPtr::from_buf_offset(
                         &d.bufs.topk_prev,
-                        layer * idx_row_bytes,
+                        (slot * DFLY_LAYERS + layer) * idx_row_bytes,
                     );
                     memcpy_d2d_async(dst, src, idx_row_bytes, stream)?;
                 }
-                d.host.topk_prev_layers = 0x1f;
+                d.host.topk_prev_layers[slot] = 0x1f;
             } else {
-                d.host.topk_prev_layers = 0;
+                d.host.topk_prev_layers[slot] = 0;
             }
         }
         Ok(())
@@ -1029,10 +1128,12 @@ impl super::Hy41FlashRank {
 
     /// Copies the selected target IndexPool rows (`d_idx_sel[cap_row]`) for a target index layer
     /// into `d_dfly_topk_rows[layer_slot][cap_idx]` right after `indexer_select`.
+    /// `selected_seq_mask` marks the step sequences that ran the IndexPool sparse path.
     pub(super) fn dfly_capture_topk(
         &self,
         il: usize,
         num_tokens: usize,
+        selected_seq_mask: u32,
         stream: OnecatStream,
     ) -> Result<()> {
         let Some(layer_slot) = DFLY_TARGET_LAYERS.iter().position(|&l| l == il) else {
@@ -1056,37 +1157,62 @@ impl super::Hy41FlashRank {
                 bail!("DFly top-k capture row {row} out of 0..{num_tokens} (layer {il})");
             }
         }
-        // Verify rows 0..k+1 are contiguous: copy all rows in one bulk D2D per target layer.
+        let owners = &d.host.capture_seq_idx;
+        let selected: Vec<bool> = (0..rows.len())
+            .map(|i| {
+                let owner = owners.get(i).copied().unwrap_or(0);
+                selected_seq_mask & (1u32 << owner.min(31)) != 0
+            })
+            .collect();
+        let all_selected = selected.iter().all(|&s| s);
         let contiguous = rows.windows(2).all(|w| w[1] == w[0] + 1);
-        if contiguous {
-            let src =
-                DevicePtr::from_buf_offset(&ib.d_idx_sel, rows[0] as usize * row_bytes);
-            let dst = DeviceMutPtr::from_buf_offset(
-                &d.bufs.topk_rows,
-                layer_slot * DFLY_MAX_VERIFY * row_bytes,
-            );
+        let dst_base = layer_slot * DFLY_MAX_VERIFY_TOTAL * row_bytes;
+        let mut copied_owners: Vec<usize> = Vec::new();
+        if all_selected && contiguous {
+            let src = DevicePtr::from_buf_offset(&ib.d_idx_sel, rows[0] as usize * row_bytes);
+            let dst = DeviceMutPtr::from_buf_offset(&d.bufs.topk_rows, dst_base);
             memcpy_d2d_async(dst, src, rows.len() * row_bytes, stream)?;
+            for i in 0..rows.len() {
+                let owner = owners.get(i).copied().unwrap_or(0);
+                if !copied_owners.contains(&owner) {
+                    copied_owners.push(owner);
+                }
+            }
         } else {
             for (cap_idx, &row) in rows.iter().enumerate() {
+                if !selected[cap_idx] {
+                    continue;
+                }
                 let src = DevicePtr::from_buf_offset(&ib.d_idx_sel, row as usize * row_bytes);
                 let dst = DeviceMutPtr::from_buf_offset(
                     &d.bufs.topk_rows,
-                    (layer_slot * DFLY_MAX_VERIFY + cap_idx) * row_bytes,
+                    dst_base + cap_idx * row_bytes,
                 );
                 memcpy_d2d_async(dst, src, row_bytes, stream)?;
+                let owner = owners.get(cap_idx).copied().unwrap_or(0);
+                if !copied_owners.contains(&owner) {
+                    copied_owners.push(owner);
+                }
             }
         }
-        d.host
-            .topk_layers_captured
-            .set(d.host.topk_layers_captured.get() | (1u8 << layer_slot));
+        if !copied_owners.is_empty() {
+            let mut masks = d.host.capture_topk_layers.get();
+            for owner in copied_owners {
+                if owner < DFLY_MAX_BATCH {
+                    masks[owner] |= 1u8 << layer_slot;
+                }
+            }
+            d.host.capture_topk_layers.set(masks);
+        }
         Ok(())
     }
 
-    /// Saves the pre-chunk tail `ik` rows and per-query `ik` rows of a DSA layer during a target
-    /// verify pass so `execute_mtp_sync` can roll the IndexPool back to the accepted prefix.
+    /// Saves the pre-chunk tail `ik` rows of one verify sequence for a DSA layer.
     pub(super) fn dfly_capture_pool_pre(
         &self,
         il: usize,
+        bank: usize,
+        seq_idx: usize,
         stream: OnecatStream,
     ) -> Result<()> {
         let Some(slot) = HY41_DSA_LAYERS.iter().position(|&l| l == il) else {
@@ -1098,24 +1224,34 @@ impl super::Hy41FlashRank {
         if d.host.verify_pending.is_none() {
             return Ok(());
         }
+        if seq_idx >= DFLY_MAX_BATCH {
+            bail!("DFly verify pre-tail capture seq {seq_idx} >= batch {DFLY_MAX_BATCH}");
+        }
         let Some(ib) = self.bufs.indexer.as_ref() else {
             return Ok(());
         };
         let bytes = HY41_INDEX_KPOOL * HY41_INDEX_HEAD_DIM * 2;
-        let src = DevicePtr::from_buf_offset(&ib.d_idx_tail_ik, slot * bytes);
-        let dst = DeviceMutPtr::from_buf_offset(&d.bufs.pre_tail, slot * bytes);
+        let src = DevicePtr::from_buf_offset(
+            &ib.d_idx_tail_ik,
+            ib.tail_layer_offset_bytes(bank, slot),
+        );
+        let dst = DeviceMutPtr::from_buf_offset(
+            &d.bufs.pre_tail,
+            (seq_idx * HY41_DSA_LAYERS.len() + slot) * bytes,
+        );
         memcpy_d2d_async(dst, src, bytes, stream)?;
-        d.host
-            .pre_tail_layers_captured
-            .set(d.host.pre_tail_layers_captured.get() | (1u16 << slot));
+        let mut masks = d.host.pre_tail_layers_captured.get();
+        masks[seq_idx] |= 1u16 << slot;
+        d.host.pre_tail_layers_captured.set(masks);
         Ok(())
     }
 
-    /// Saves the chunk's normalized `ik` rows (post `token_key_norm`) of a DSA layer during a
-    /// target verify pass (row `r` of the chunk -> `d_dfly_ik_rows[dsa_slot][r]`).
+    /// Saves the chunk's normalized `ik` rows (post `token_key_norm`) of a DSA layer for one
+    /// verify sequence so `execute_mtp_sync` can roll its IndexPool back to the accepted prefix.
     pub(super) fn dfly_capture_pool_ik(
         &self,
         il: usize,
+        seq_idx: usize,
         num_tokens: usize,
         stream: OnecatStream,
     ) -> Result<()> {
@@ -1128,6 +1264,9 @@ impl super::Hy41FlashRank {
         if d.host.verify_pending.is_none() {
             return Ok(());
         }
+        if seq_idx >= DFLY_MAX_BATCH {
+            bail!("DFly verify ik capture seq {seq_idx} >= batch {DFLY_MAX_BATCH}");
+        }
         if num_tokens > DFLY_MAX_VERIFY {
             bail!("DFly verify ik capture tokens {num_tokens} > {DFLY_MAX_VERIFY}");
         }
@@ -1138,12 +1277,12 @@ impl super::Hy41FlashRank {
         let src = DevicePtr::from_buf(&ib.d_idx_ik_norm);
         let dst = DeviceMutPtr::from_buf_offset(
             &d.bufs.ik_rows,
-            slot * DFLY_MAX_VERIFY * row_bytes,
+            (seq_idx * HY41_DSA_LAYERS.len() + slot) * DFLY_MAX_VERIFY * row_bytes,
         );
         memcpy_d2d_async(dst, src, num_tokens * row_bytes, stream)?;
-        d.host
-            .ik_layers_captured
-            .set(d.host.ik_layers_captured.get() | (1u16 << slot));
+        let mut masks = d.host.ik_layers_captured.get();
+        masks[seq_idx] |= 1u16 << slot;
+        d.host.ik_layers_captured.set(masks);
         Ok(())
     }
 
@@ -1157,6 +1296,7 @@ impl super::Hy41FlashRank {
         &self,
         il: usize,
         q_len: usize,
+        q_start: usize,
         block_table: DevicePtr,
         stream: OnecatStream,
     ) -> Result<Option<(i32, *const i32)>> {
@@ -1174,8 +1314,18 @@ impl super::Hy41FlashRank {
             .ok_or_else(|| anyhow::anyhow!("DFly verify union requires IndexPool buffers"))?;
         dfly_union_indices(
             &OnecatHy41DflyUnionDesc {
-                sel_idx: ib.d_idx_sel.as_ptr().cast::<i32>(),
-                sel_count: ib.d_idx_sel_count.as_ptr().cast::<i32>(),
+                sel_idx: ib
+                    .d_idx_sel
+                    .as_ptr()
+                    .cast::<u8>()
+                    .wrapping_add(q_start * HY41_INDEX_MAX_SEL * 4)
+                    .cast::<i32>(),
+                sel_count: ib
+                    .d_idx_sel_count
+                    .as_ptr()
+                    .cast::<u8>()
+                    .wrapping_add(q_start * 4)
+                    .cast::<i32>(),
                 union_pos: d.bufs.verify_union_pos.as_mut_ptr().cast::<i32>(),
                 row_idx: d.bufs.verify_union_row_idx.as_mut_ptr().cast::<i32>(),
                 union_count: d.bufs.verify_union_count.as_mut_ptr().cast::<i32>(),

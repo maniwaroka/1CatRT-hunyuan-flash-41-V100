@@ -13608,6 +13608,46 @@ const EXPECTED_LAYOUT: &[(&str, Option<&str>, usize)] = &[
         offset_of!(ffi::OnecatHy41IndexerScoreFusedDesc, hw_scale),
     ),
     (
+        "OnecatHy41IndexerScoreHmmaDesc",
+        None,
+        size_of::<ffi::OnecatHy41IndexerScoreHmmaDesc>(),
+    ),
+    (
+        "OnecatHy41IndexerScoreHmmaDesc",
+        Some("q"),
+        offset_of!(ffi::OnecatHy41IndexerScoreHmmaDesc, q),
+    ),
+    (
+        "OnecatHy41IndexerScoreHmmaDesc",
+        Some("keys"),
+        offset_of!(ffi::OnecatHy41IndexerScoreHmmaDesc, keys),
+    ),
+    (
+        "OnecatHy41IndexerScoreHmmaDesc",
+        Some("hw"),
+        offset_of!(ffi::OnecatHy41IndexerScoreHmmaDesc, hw),
+    ),
+    (
+        "OnecatHy41IndexerScoreHmmaDesc",
+        Some("scores"),
+        offset_of!(ffi::OnecatHy41IndexerScoreHmmaDesc, scores),
+    ),
+    (
+        "OnecatHy41IndexerScoreHmmaDesc",
+        Some("num_queries"),
+        offset_of!(ffi::OnecatHy41IndexerScoreHmmaDesc, num_queries),
+    ),
+    (
+        "OnecatHy41IndexerScoreHmmaDesc",
+        Some("n_pools"),
+        offset_of!(ffi::OnecatHy41IndexerScoreHmmaDesc, n_pools),
+    ),
+    (
+        "OnecatHy41IndexerScoreHmmaDesc",
+        Some("hw_scale"),
+        offset_of!(ffi::OnecatHy41IndexerScoreHmmaDesc, hw_scale),
+    ),
+    (
         "OnecatHy41MlaPrefillSegDesc",
         None,
         size_of::<ffi::OnecatHy41MlaPrefillSegDesc>(),

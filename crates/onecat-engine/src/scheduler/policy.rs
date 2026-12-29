@@ -880,7 +880,7 @@ impl ContinuousScheduler {
             });
             if any_active_mask {
                 self.adaptive_spec.active_k_for_batch_in(&ids, &allowed)
-            } else if all_greedy {
+            } else if all_greedy && !self.adaptive_spec.prefer_priced_width() {
                 self.adaptive_spec.deterministic_width_in(&ids, &allowed)
             } else {
                 self.adaptive_spec

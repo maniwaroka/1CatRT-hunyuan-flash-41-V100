@@ -55,8 +55,22 @@ pub struct Hy41FlashRank {
     step_meta: StepMeta,
     /// Per-state-slot rolling 3-token history for exact Engram 3-gram hashing across steps.
     engram_hist: Vec<[i32; 3]>,
-    /// Persistent M1.5 IndexPool state; `None` when `max_context <= 2048` (M1 path unchanged).
-    indexer_state: Option<IndexerState>,
+    /// Persistent M1.5 IndexPool host state per sequence bank; empty when `max_context <= 2048`
+    /// (M1 path unchanged). Device pooled/tail rows live in `bufs.indexer` with the same bank
+    /// layout `[bank][DSA layer][...]`.
+    indexer_banks: Vec<IndexerState>,
+    /// Reverse map engine active-state slot -> IndexPool bank (`-1` = unmapped).
+    indexer_slot_banks: Vec<i32>,
+    /// Stable owning request ID of each IndexPool bank (`None` = free). Request IDs survive
+    /// DFly GDN-slot rotation and are reconciled against the engine's active request list.
+    indexer_bank_owners: Vec<Option<u64>>,
+    /// Stable request IDs aligned with the next step's `state_slots` (from `set_active_seqs`).
+    indexer_pending_seq_ids: Vec<u64>,
+    /// Request IDs currently active in the scheduler (from `set_active_seqs`).
+    indexer_pending_active_ids: Vec<u64>,
+    /// Active slots whose bank was just populated by a prefix-snapshot restore and must be
+    /// adopted when the sequence's bank is bound.
+    indexer_fresh_slots: Vec<i32>,
     /// Host-RAM IndexPool prefix snapshots keyed by the engine's dedicated prefix slot indices;
     /// `None` when the IndexPool is inactive (<=2048) or prefix caching is disabled.
     indexer_prefix: Option<Hy41IndexerPrefixCache>,
@@ -106,14 +120,6 @@ impl Hy41FlashRank {
         }
         if rank >= tp_size {
             bail!("Hy4.1-flash rank {rank} >= tp_size {tp_size}");
-        }
-        let indexer_enabled = plan.max_context > types::HY41_DSA_CAUSAL_LIMIT;
-        if indexer_enabled && plan.max_concurrency > 1 {
-            bail!(
-                "Hy4.1-flash M1.5 IndexPool keeps a single active IndexPool state and requires \
-                 --max-concurrency 1 (got {})",
-                plan.max_concurrency
-            );
         }
         let stream = sess.compute_stream();
         let model_dir = model_cfg.sources.model_dir.clone();
@@ -243,7 +249,24 @@ impl Hy41FlashRank {
             bufs,
             step_meta: StepMeta::default(),
             engram_hist: vec![[-1i32; 3]; max_batch.max(64)],
-            indexer_state: indexer_enabled.then(IndexerState::default),
+            indexer_banks: if indexer_enabled {
+                vec![IndexerState::default(); max_batch]
+            } else {
+                Vec::new()
+            },
+            indexer_slot_banks: if indexer_enabled {
+                vec![-1; active_state_slots]
+            } else {
+                Vec::new()
+            },
+            indexer_bank_owners: if indexer_enabled {
+                vec![None; max_batch]
+            } else {
+                Vec::new()
+            },
+            indexer_pending_seq_ids: Vec::new(),
+            indexer_pending_active_ids: Vec::new(),
+            indexer_fresh_slots: Vec::new(),
             indexer_prefix,
             vision,
             mrope_hist: Vec::new(),
@@ -261,6 +284,287 @@ impl Hy41FlashRank {
     /// Whether the M1.5 compressed IndexPool is active (`plan.max_context > 2048`).
     #[inline]
     pub(super) fn indexer_enabled(&self) -> bool {
-        self.indexer_state.is_some()
+        !self.indexer_banks.is_empty()
     }
+
+    /// IndexPool bank currently bound to engine active-state slot `slot`.
+    #[inline]
+    pub(super) fn indexer_bank_for_slot(&self, slot: i32) -> Option<usize> {
+        let idx = usize::try_from(slot).ok()?;
+        let bank = *self.indexer_slot_banks.get(idx)?;
+        (bank >= 0).then_some(bank as usize)
+    }
+
+    /// Called by the engine before each step's restore/forward with the step's stable request
+    /// IDs (aligned with `state_slots`) and the full set of active running request IDs.
+    pub(super) fn set_indexer_active_seqs(&mut self, seq_ids: &[u64], active_ids: &[u64]) {
+        self.indexer_pending_seq_ids.clear();
+        self.indexer_pending_seq_ids.extend_from_slice(seq_ids);
+        self.indexer_pending_active_ids.clear();
+        self.indexer_pending_active_ids.extend_from_slice(active_ids);
+        if !active_ids.is_empty() {
+            self.reconcile_indexer_banks(active_ids);
+        }
+    }
+
+    /// Frees every bank whose owning request is no longer active, clearing all of its slot
+    /// aliases (including held candidate slots) and resetting its host state.
+    fn reconcile_indexer_banks(&mut self, active_ids: &[u64]) {
+        for bank in 0..self.indexer_bank_owners.len() {
+            let Some(owner) = self.indexer_bank_owners[bank] else {
+                continue;
+            };
+            if active_ids.contains(&owner) {
+                continue;
+            }
+            for slot in 0..self.indexer_slot_banks.len() {
+                if self.indexer_slot_banks[slot] == bank as i32 {
+                    self.indexer_slot_banks[slot] = -1;
+                }
+            }
+            self.indexer_bank_owners[bank] = None;
+            self.indexer_banks[bank] = IndexerState::default();
+        }
+        let keep: Vec<i32> = self
+            .indexer_fresh_slots
+            .iter()
+            .copied()
+            .filter(|&slot| self.indexer_bank_for_slot(slot).is_some())
+            .collect();
+        self.indexer_fresh_slots = keep;
+    }
+
+    /// Clears `slot`'s IndexPool bank mapping (does not reset the bank; ownership is managed by
+    /// the request-ID lifecycle).
+    pub(super) fn clear_indexer_slot(&mut self, slot: i32) {
+        if let Some(idx) = usize::try_from(slot)
+            .ok()
+            .filter(|&i| i < self.indexer_slot_banks.len())
+        {
+            self.indexer_slot_banks[idx] = -1;
+            self.indexer_fresh_slots.retain(|&s| s != slot);
+        }
+    }
+
+    /// Binds `slot` to `bank` without changing ownership.
+    pub(super) fn bind_indexer_slot(&mut self, slot: i32, bank: usize) -> Result<()> {
+        if bank >= self.indexer_banks.len() {
+            bail!("Hy4.1 IndexPool bank {bank} out of range (banks={})", self.indexer_banks.len());
+        }
+        let idx = usize::try_from(slot)
+            .ok()
+            .filter(|&i| i < self.indexer_slot_banks.len())
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Hy4.1 IndexPool active slot {slot} outside usable slot range 0..{}",
+                    self.indexer_slot_banks.len()
+                )
+            })?;
+        self.indexer_slot_banks[idx] = bank as i32;
+        Ok(())
+    }
+
+    /// Binds the bank owned by `seq_id` to its current engine state slot. Restored snapshots
+    /// (marked fresh on the slot by `restore_gdn_states`) are adopted instead of re-allocated.
+    pub(super) fn bind_indexer_seq(
+        &mut self,
+        seq_id: u64,
+        slot: i32,
+        live_slots: &[i32],
+    ) -> Result<usize> {
+        if !self.indexer_enabled() {
+            bail!("Hy4.1 IndexPool bank requested while the IndexPool is disabled");
+        }
+        let idx = usize::try_from(slot)
+            .ok()
+            .filter(|&i| i < self.indexer_slot_banks.len())
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Hy4.1 IndexPool active slot {slot} outside usable slot range 0..{}",
+                    self.indexer_slot_banks.len()
+                )
+            })?;
+        let mapped = self.indexer_slot_banks[idx];
+        let fresh = self.indexer_fresh_slots.contains(&slot);
+        if fresh && mapped >= 0 {
+            let bank = mapped as usize;
+            // A restored bank may have been allocated while another stale owner was present;
+            // the restored sequence now owns it.
+            if let Some(prev) = self.indexer_bank_owners[bank]
+                && prev != seq_id
+            {
+                bail!(
+                    "Hy4.1 IndexPool restored bank {bank} is already owned by request {prev} (new {seq_id})"
+                );
+            }
+            self.indexer_bank_owners[bank] = Some(seq_id);
+            self.bind_indexer_slot(slot, bank)?;
+            self.indexer_fresh_slots.retain(|&s| s != slot);
+            return Ok(bank);
+        }
+        // Existing bank of this request (slot rotated by DFly, or second step of the request).
+        if let Some(bank) = self
+            .indexer_bank_owners
+            .iter()
+            .position(|&owner| owner == Some(seq_id))
+        {
+            if let Ok(prev_bank) = usize::try_from(mapped)
+                && prev_bank != bank
+                && self.indexer_bank_owners.get(prev_bank) != Some(&Some(seq_id))
+            {
+                // Stale recycled-slot mapping: drop just this slot alias.
+                self.indexer_slot_banks[idx] = -1;
+            }
+            self.bind_indexer_slot(slot, bank)?;
+            self.indexer_fresh_slots.retain(|&s| s != slot);
+            return Ok(bank);
+        }
+        // New request: take an unowned bank, else reclaim one whose owner is not active.
+        let bank = self
+            .indexer_bank_owners
+            .iter()
+            .enumerate()
+            .find_map(|(b, owner)| {
+                (owner.is_none() && !self.indexer_bank_reserved(b, live_slots)).then_some(b)
+            })
+            .or_else(|| {
+                self.indexer_bank_owners.iter().enumerate().find_map(|(b, owner)| {
+                    let owner = (*owner)?;
+                    let active = self.indexer_pending_active_ids.is_empty()
+                        || self.indexer_pending_active_ids.contains(&owner);
+                    let live_mapped = live_slots
+                        .iter()
+                        .any(|&ls| self.indexer_bank_for_slot(ls) == Some(b));
+                    (!active && !live_mapped).then_some(b)
+                })
+            })
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Hy4.1 IndexPool has no free sequence bank for request {seq_id} slot {slot} \
+                     (banks={}, owners={:?}, active={:?}, slot_banks={:?}, fresh={:?})",
+                    self.indexer_banks.len(),
+                    self.indexer_bank_owners,
+                    self.indexer_pending_active_ids,
+                    self.indexer_slot_banks,
+                    self.indexer_fresh_slots
+                )
+            })?;
+        for i in 0..self.indexer_slot_banks.len() {
+            if self.indexer_slot_banks[i] == bank as i32 {
+                self.indexer_slot_banks[i] = -1;
+            }
+        }
+        self.indexer_bank_owners[bank] = Some(seq_id);
+        self.indexer_banks[bank] = IndexerState::default();
+        self.indexer_slot_banks[idx] = bank as i32;
+        self.indexer_fresh_slots.retain(|&s| s != slot);
+        Ok(bank)
+    }
+
+    /// Whether `bank` is currently mapped to a live slot or a freshly restored slot that is
+    /// waiting to be adopted by its sequence. Used to keep simultaneous prefix-cache restores
+    /// from allocating the same bank twice.
+    fn indexer_bank_reserved(&self, bank: usize, live_slots: &[i32]) -> bool {
+        live_slots
+            .iter()
+            .any(|&ls| self.indexer_bank_for_slot(ls) == Some(bank))
+            || self
+                .indexer_fresh_slots
+                .iter()
+                .any(|&s| self.indexer_bank_for_slot(s) == Some(bank))
+    }
+
+    /// Unkeyed fallback for legacy/manual step inputs without request IDs.
+    pub(super) fn ensure_indexer_bank_for_slot(
+        &mut self,
+        slot: i32,
+        live_slots: &[i32],
+    ) -> Result<usize> {
+        if !self.indexer_enabled() {
+            bail!("Hy4.1 IndexPool bank requested while the IndexPool is disabled");
+        }
+        let idx = usize::try_from(slot)
+            .ok()
+            .filter(|&i| i < self.indexer_slot_banks.len())
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Hy4.1 IndexPool active slot {slot} outside usable slot range 0..{}",
+                    self.indexer_slot_banks.len()
+                )
+            })?;
+        if self.indexer_slot_banks[idx] >= 0 {
+            return Ok(self.indexer_slot_banks[idx] as usize);
+        }
+        let bank = self
+            .indexer_bank_owners
+            .iter()
+            .enumerate()
+            .find_map(|(b, owner)| {
+                (owner.is_none() && !self.indexer_bank_reserved(b, live_slots)).then_some(b)
+            })
+            .or_else(|| {
+                self.indexer_bank_owners.iter().enumerate().find_map(|(b, owner)| {
+                    let owner = (*owner)?;
+                    let active = self.indexer_pending_active_ids.is_empty()
+                        || self.indexer_pending_active_ids.contains(&owner);
+                    let live_mapped = live_slots
+                        .iter()
+                        .any(|&ls| self.indexer_bank_for_slot(ls) == Some(b));
+                    (!active && !live_mapped).then_some(b)
+                })
+            })
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Hy4.1 IndexPool has no free sequence bank for active slot {slot} \
+                     (banks={}, owners={:?}, slot_banks={:?}, fresh={:?})",
+                    self.indexer_banks.len(),
+                    self.indexer_bank_owners,
+                    self.indexer_slot_banks,
+                    self.indexer_fresh_slots
+                )
+            })?;
+        for i in 0..self.indexer_slot_banks.len() {
+            if self.indexer_slot_banks[i] == bank as i32 {
+                self.indexer_slot_banks[i] = -1;
+            }
+        }
+        self.indexer_bank_owners[bank] = None;
+        self.indexer_banks[bank] = IndexerState::default();
+        self.indexer_slot_banks[idx] = bank as i32;
+        Ok(bank)
+    }
+
+    /// Allocates a bank for a prefix-cache restore (ownership is assigned when the restored
+    /// sequence is prepared for its first step).
+    pub(super) fn allocate_indexer_bank_for_restore(
+        &mut self,
+        slot: i32,
+        live_slots: &[i32],
+    ) -> Result<usize> {
+        self.clear_indexer_slot(slot);
+        self.ensure_indexer_bank_for_slot(slot, live_slots)
+    }
+
+    /// Marks `slot` as freshly populated by a prefix-cache restore.
+    pub(super) fn mark_indexer_slot_fresh(&mut self, slot: i32) {
+        if slot >= 0 && !self.indexer_fresh_slots.contains(&slot) {
+            self.indexer_fresh_slots.push(slot);
+        }
+    }
+
+    /// Consumes the freshly-restored mark for `slot`.
+    pub(super) fn take_indexer_slot_fresh(&mut self, slot: i32) -> bool {
+        let fresh = self.indexer_fresh_slots.contains(&slot);
+        self.indexer_fresh_slots.retain(|&s| s != slot);
+        fresh
+    }
+
+    /// Releases active-state slot aliases back to the bank pool. Bank ownership/state is
+    /// reclaimed by request-ID reconciliation on the next `set_active_seqs`.
+    pub(super) fn release_indexer_slots(&mut self, slots: &[i32]) {
+        for &slot in slots {
+            self.clear_indexer_slot(slot);
+        }
+    }
+
 }

@@ -322,11 +322,12 @@ impl ContinuousScheduler {
         }
     }
 
-    /// Releases L3-disk pins held for in-flight restore plans after the step finishes/aborts.
+    /// Releases L3 pins held for in-flight restore plans after the step finishes/aborts
+    /// (RAM hot-tier pins and SSD-mirror pins are tracked separately).
     pub(super) fn release_l3_load_pins(&mut self, loads: &[onecat_kv::L3LoadPlan]) {
         if let Some(ref mut disk) = self.l3_disk {
             for load in loads {
-                disk.unpin(load.hash);
+                disk.unpin(load.entry_hash);
             }
         }
     }
@@ -754,6 +755,7 @@ impl ContinuousScheduler {
         images: &[VisionImageInput],
         tenant: u64,
     ) -> Result<AdmittedPrefixPlan> {
+        self.drain_pending_l3_commits();
         self.prefix_cache_lookups += 1;
         self.prefix_cache_total_prompt_tokens += prompt_tokens.len() as u64;
 
@@ -823,14 +825,12 @@ impl ContinuousScheduler {
             // Compare the longest index-only L3 persistent candidate with the best L2 state
             // boundary before restoring L2. A shorter L2 host hit must not shadow a deeper
             // protected shared-prefix checkpoint (e.g. L2 periodic 24,576 vs L3 shared 25,728).
-            let l3_candidate_blocks = if self.l3_disk.is_some() {
+            let l3_candidate_blocks = if let Some(ref disk) = self.l3_disk {
                 let keys = self.with_admission_keys(prompt_tokens, images, tenant, |k| k.to_vec());
                 if keys.is_empty() {
                     0
                 } else {
-                    self.l3_disk
-                        .as_ref()
-                        .and_then(|d| d.lookup_candidate(&keys, keys.len()))
+                    disk.lookup_candidate(&keys, keys.len())
                         .map_or(0, |(b, _)| b)
                 }
             } else {

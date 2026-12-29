@@ -21,6 +21,13 @@
 > vision (ViT + 3D MRoPE), DFly 2.1 MTP7, OpenAI-compatible reasoning/tool parsing, and a tuned
 > **512K-context** deployment recipe.
 
+> **Release `v2.1.0-hy41.1` (2026-12-29):** merged prefix pool (48 GiB pinned Host-KV + 128 host
+> IndexPool state slots + GPU hot KV; no RAM L3 tmpfs) and a single 64 GiB SSD chain L3 (one KV copy
+> per prompt plus state-only `chain.bin` / `chain_states.bin`, async direct SSD writes,
+> `idle_ticks / size_MiB` eviction). 29,536-token cold TTFT **13.64 s**, chain-hit TTFT **5.73 s**,
+> dual DSH agents **34.81 s**. See [Release notes](RELEASE-hy41.1.md),
+> [deployment README](hy41/deploy/README.md) and [concurrency/L3 report](hy41/docs/CONCURRENCY2_1catrt.md).
+
 ## Highlights
 
 | | Result |

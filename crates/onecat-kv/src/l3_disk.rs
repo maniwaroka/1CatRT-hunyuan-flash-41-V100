@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Write;
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -59,8 +60,18 @@ pub struct L3WriteReservation {
 /// Validated entry returned to the scheduler on an L3 hit.
 #[derive(Debug, Clone)]
 pub struct L3ResolvedEntry {
+    /// Metadata for the matched prefix (for a chain hit this is synthesized for the boundary).
     pub meta: L3EntryMeta,
+    /// Parent endpoint entry directory that holds KV/chain files.
     pub entry_dir: PathBuf,
+    pub root: PathBuf,
+    /// Parent endpoint entry hash (same as `meta.hash` for endpoint hits, parent for chain hits).
+    pub entry_hash: u64,
+    /// State blob file path and offset within it.
+    pub state_path: PathBuf,
+    pub state_offset: u64,
+    /// True when this hit is a chain boundary inside `entry_hash`'s KV file.
+    pub chain: bool,
 }
 
 /// Worker-side KV/state load plan for one L3 prefix restored at admission: load the listed
@@ -77,6 +88,22 @@ pub struct L3LoadPlan {
     pub kv_shared: bool,
     pub state_shared: bool,
     pub blocks: Vec<(u32, i32)>,
+    /// L3 root containing `entries/<entry_hash>`.
+    pub root: PathBuf,
+    /// Parent entry hash whose `kv.r0.bin` holds the prefix blocks.
+    pub entry_hash: u64,
+    /// State blob path (endpoint state or chain state slice) and offset.
+    pub state_path: PathBuf,
+    pub state_offset: u64,
+
+}
+
+/// One chain boundary state bundled into the parent endpoint entry at save time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct L3ChainState {
+    pub hash: u64,
+    pub token_count: usize,
+    pub state_slot: i32,
 }
 
 /// Worker-side save plan for one Endpoint checkpoint: export physical L1 blocks `blocks[0..]`
@@ -92,6 +119,8 @@ pub struct L3SavePlan {
     pub kv_shared: bool,
     pub state_shared: bool,
     pub blocks: Vec<i32>,
+    /// Periodic/fork chain checkpoints bundled as state-only snapshots in the same entry.
+    pub chain_states: Vec<L3ChainState>,
 }
 
 /// Runtime L3 telemetry (mirrored into `/v1/1cat/status` and `/metrics`).
@@ -108,6 +137,8 @@ pub struct L3PrefixMetrics {
     pub read_bytes: u64,
     pub evictions: u64,
     pub last_hit_ms: f64,
+    /// State-only chain boundaries indexed alongside endpoint entries.
+    pub chain_boundaries: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -116,6 +147,19 @@ struct EntrySlot {
     pinned: u32,
     /// One persistent shared-prefix checkpoint is protected from LRU eviction.
     shared_protected: bool,
+    /// Chain manifest + chain states stored in the entry dir beyond `meta.total_bytes()`.
+    extra_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ChainRef {
+    parent: u64,
+    token_count: u64,
+    n_blocks: u64,
+    state_offset: u64,
+    state_len: u64,
+    state_hash: u64,
+    kv_prefix_hash: u64,
 }
 
 const SHARED_PREFIX_MAGIC: &[u8; 8] = b"HY41SP01";
@@ -125,6 +169,20 @@ const SHARED_PREFIX_MIN_OBSERVATIONS: u32 = 2;
 
 fn shared_prefix_path(root: &Path) -> PathBuf {
     root.join("shared_prefix.bin")
+}
+
+/// Writes `shared_prefix.bin` for `root` (atomic replace).
+fn write_shared_prefix(root: &Path, hash: u64) {
+    let dst = shared_prefix_path(root);
+    let mut buf = [0u8; 16];
+    buf[..8].copy_from_slice(SHARED_PREFIX_MAGIC);
+    buf[8..].copy_from_slice(&hash.to_le_bytes());
+    let tmp = root.join("shared_prefix.tmp");
+    if let Ok(mut f) = File::create(&tmp) {
+        if f.write_all(&buf).is_ok() {
+            let _ = fs::rename(&tmp, &dst);
+        }
+    }
 }
 
 fn read_shared_prefix(root: &Path) -> Option<u64> {
@@ -142,6 +200,16 @@ struct PendingWrite {
     final_dir: PathBuf,
     token_count: usize,
     require_state: bool,
+}
+
+fn entry_extra_bytes(dir: &Path) -> u64 {
+    let mut total = 0u64;
+    for name in [L3_CHAIN_MANIFEST_FILE, L3_CHAIN_STATES_FILE] {
+        if let Ok(m) = fs::metadata(dir.join(name)) {
+            total = total.saturating_add(m.len());
+        }
+    }
+    total
 }
 
 /// Persistent bounded L3 prefix cache (entry-granular, LRU, checksummed, restart-recoverable).
@@ -162,12 +230,14 @@ pub struct L3DiskCache {
     /// Old protected entries that were pinned by an in-flight L3 load when replaced;
     /// they are removed automatically once their last pin drops.
     deferred_shared_evict: HashSet<u64>,
+    /// Chain boundary hash -> parent endpoint entry metadata (state-only checkpoints).
+    chain_index: HashMap<u64, ChainRef>,
     metrics: L3PrefixMetrics,
 }
 
 impl L3DiskCache {
-    /// Opens (or creates) the cache directory, recovers valid entries, cleans stale temp dirs and
-    /// enforces `max_bytes` by LRU.
+    /// Opens (or creates) the cache directory, recovers valid entries (and their chain state
+    /// manifests), cleans stale temp dirs and enforces `max_bytes` by LRU.
     pub fn open(cfg: L3StoreConfig) -> Result<Self> {
         if cfg.max_bytes == 0 || cfg.block_size == 0 || cfg.kv_block_bytes == 0 || cfg.n_ranks == 0
         {
@@ -194,9 +264,11 @@ impl L3DiskCache {
             pending_shared: HashSet::new(),
             shared_branch_seen: HashMap::new(),
             deferred_shared_evict: HashSet::new(),
+            chain_index: HashMap::new(),
             metrics: L3PrefixMetrics::default(),
         };
-        let mut found: Vec<L3EntryMeta> = Vec::new();
+        let mut found: Vec<(L3EntryMeta, u64)> = Vec::new();
+        let mut pending_chain: Vec<(u64, L3ChainBoundary)> = Vec::new();
         for ent in fs::read_dir(&entries_dir)? {
             let ent = ent?;
             let name = ent.file_name().to_string_lossy().into_owned();
@@ -218,7 +290,28 @@ impl L3DiskCache {
             match ok {
                 Some(meta) => {
                     cache.remove_unused_rank_files(&path, &meta);
-                    found.push(meta);
+                    let extra = entry_extra_bytes(&path);
+                    // Optional chain state manifest (state-only checkpoints bundled with the
+                    // parent endpoint KV copy). Corrupt/inconsistent manifests are ignored.
+                    if let Ok(records) = read_chain_manifest(&path) {
+                        let states_len = fs::metadata(path.join(L3_CHAIN_STATES_FILE))
+                            .map(|m| m.len())
+                            .unwrap_or(0);
+                        let mut seen = HashSet::new();
+                        for r in records {
+                            if r.n_blocks == 0
+                                || r.n_blocks >= meta.n_blocks
+                                || r.token_count != r.n_blocks * cache.cfg.block_size as u64
+                                || r.state_len == 0
+                                || r.state_offset.saturating_add(r.state_len) > states_len
+                                || !seen.insert(r.hash)
+                            {
+                                continue;
+                            }
+                            pending_chain.push((meta.hash, r));
+                        }
+                    }
+                    found.push((meta, extra));
                 }
                 None => {
                     let _ = fs::remove_dir_all(&path);
@@ -226,26 +319,56 @@ impl L3DiskCache {
             }
         }
         // Stable LRU order: persisted index ticks when known, otherwise meta tick + hash.
-        found.sort_by_key(|m| (index_ticks.get(&m.hash).copied().unwrap_or(m.lru_tick), m.hash));
-        for mut meta in found {
+        found.sort_by_key(|(m, _)| {
+            (index_ticks.get(&m.hash).copied().unwrap_or(m.lru_tick), m.hash)
+        });
+        for (mut meta, extra) in found {
             let tick = cache.bump_tick();
             meta.lru_tick = tick;
             let hash = meta.hash;
-            cache.used_bytes = cache.used_bytes.saturating_add(meta.total_bytes());
+            cache.used_bytes = cache
+                .used_bytes
+                .saturating_add(meta.total_bytes())
+                .saturating_add(extra);
             cache.entries.insert(
                 hash,
                 EntrySlot {
                     meta,
                     pinned: 0,
                     shared_protected: false,
+                    extra_bytes: extra,
                 },
             );
             cache.lru.insert(tick, hash);
+        }
+        for (parent, r) in pending_chain {
+            if !cache.entries.contains_key(&parent) || cache.chain_index.contains_key(&r.hash) {
+                continue;
+            }
+            cache.chain_index.insert(
+                r.hash,
+                ChainRef {
+                    parent,
+                    token_count: r.token_count,
+                    n_blocks: r.n_blocks,
+                    state_offset: r.state_offset,
+                    state_len: r.state_len,
+                    state_hash: r.state_hash,
+                    kv_prefix_hash: r.kv_prefix_hash,
+                },
+            );
         }
         if let Some(hash) = read_shared_prefix(&cache.cfg.root) {
             if let Some(slot) = cache.entries.get_mut(&hash) {
                 slot.shared_protected = true;
                 cache.shared_protected = Some(hash);
+            } else if let Some(chain) = cache.chain_index.get(&hash).copied() {
+                if let Some(slot) = cache.entries.get_mut(&chain.parent) {
+                    slot.shared_protected = true;
+                    cache.shared_protected = Some(hash);
+                } else {
+                    let _ = fs::remove_file(shared_prefix_path(&cache.cfg.root));
+                }
             } else {
                 let _ = fs::remove_file(shared_prefix_path(&cache.cfg.root));
             }
@@ -311,7 +434,10 @@ impl L3DiskCache {
                 continue;
             }
             let name = ent.file_name().to_string_lossy().into_owned();
-            let keep = if name == "meta" {
+            let keep = if name == "meta"
+                || name == L3_CHAIN_MANIFEST_FILE
+                || name == L3_CHAIN_STATES_FILE
+            {
                 true
             } else {
                 let rank_of = |prefix: &str, suffix: &str| {
@@ -351,12 +477,13 @@ impl L3DiskCache {
         m.entries = self.entries.len();
         m.bytes_used = self.used_bytes;
         m.max_bytes = self.cfg.max_bytes;
+        m.chain_boundaries = self.chain_index.len();
         m
     }
 
     #[inline]
     pub fn contains(&self, hash: u64) -> bool {
-        self.entries.contains_key(&hash)
+        self.entries.contains_key(&hash) || self.chain_index.contains_key(&hash)
     }
 
     pub fn get_meta(&self, hash: u64) -> Option<&L3EntryMeta> {
@@ -378,23 +505,60 @@ impl L3DiskCache {
         self.tick
     }
 
-    /// Refreshes LRU recency for `hash` (no-op when unknown).
+    /// Hash of the endpoint entry that owns `hash` (itself for endpoint entries, parent for
+    /// chain boundary entries).
+    fn entry_hash_for(&self, hash: u64) -> Option<u64> {
+        if self.entries.contains_key(&hash) {
+            Some(hash)
+        } else {
+            self.chain_index.get(&hash).map(|c| c.parent)
+        }
+    }
+
+    fn is_entry_protected(&self, hash: u64) -> bool {
+        if let Some(slot) = self.entries.get(&hash) {
+            if slot.pinned > 0 || slot.shared_protected {
+                return true;
+            }
+        }
+        if self.pending.contains_key(&hash) {
+            return true;
+        }
+        if let Some(sp) = self.shared_protected
+            && (sp == hash
+                || self
+                    .chain_index
+                    .get(&sp)
+                    .is_some_and(|c| c.parent == hash))
+        {
+            return true;
+        }
+        false
+    }
+
+    /// Refreshes LRU recency for `hash` (touches its parent endpoint for chain boundaries).
     pub fn touch(&mut self, hash: u64) {
-        let Some(old) = self.entries.get(&hash).map(|s| s.meta.lru_tick) else {
+        let Some(eh) = self.entry_hash_for(hash) else {
+            return;
+        };
+        let Some(old) = self.entries.get(&eh).map(|s| s.meta.lru_tick) else {
             return;
         };
         let tick = self.bump_tick();
-        if let Some(slot) = self.entries.get_mut(&hash) {
+        if let Some(slot) = self.entries.get_mut(&eh) {
             slot.meta.lru_tick = tick;
         }
         self.lru.remove(&old);
-        self.lru.insert(tick, hash);
+        self.lru.insert(tick, eh);
         self.persist_index();
     }
 
-    /// Pins an entry so LRU eviction skips it (defensive; admission/commit are serial).
+    /// Pins the endpoint entry that owns `hash` so LRU eviction skips it.
     pub fn pin(&mut self, hash: u64) -> bool {
-        if let Some(s) = self.entries.get_mut(&hash) {
+        let Some(eh) = self.entry_hash_for(hash) else {
+            return false;
+        };
+        if let Some(s) = self.entries.get_mut(&eh) {
             s.pinned = s.pinned.saturating_add(1);
             true
         } else {
@@ -403,18 +567,23 @@ impl L3DiskCache {
     }
 
     pub fn unpin(&mut self, hash: u64) {
+        let Some(eh) = self.entry_hash_for(hash) else {
+            return;
+        };
         let mut remove = false;
-        if let Some(s) = self.entries.get_mut(&hash) {
+        if let Some(s) = self.entries.get_mut(&eh) {
             s.pinned = s.pinned.saturating_sub(1);
-            remove = s.pinned == 0 && self.deferred_shared_evict.contains(&hash);
+            remove = s.pinned == 0 && self.deferred_shared_evict.contains(&eh);
         }
         if remove {
             self.metrics.evictions = self.metrics.evictions.saturating_add(1);
-            self.remove_entry(hash);
+            self.deferred_shared_evict.remove(&eh);
+            self.evict_endpoint_now(eh);
         }
     }
 
-    /// Cheap index-only longest-prefix candidate lookup (no disk read, no LRU touch).
+    /// Cheap index-only longest-prefix candidate lookup over endpoint entries and their
+    /// state-only chain boundaries. No disk read, no LRU touch.
     pub fn lookup_candidate(&self, chain: &[u64], max_blocks: usize) -> Option<(usize, u64)> {
         let limit = max_blocks.min(chain.len());
         for b in (1..=limit).rev() {
@@ -425,13 +594,45 @@ impl L3DiskCache {
             {
                 return Some((b, hash));
             }
+            if let Some(c) = self.chain_index.get(&hash)
+                && c.n_blocks == b as u64
+                && c.token_count == (b * self.cfg.block_size) as u64
+                && self.entries.contains_key(&c.parent)
+            {
+                return Some((b, hash));
+            }
         }
         None
     }
 
-    /// Validates every byte of `hash` against its metadata checksums (streaming), touches LRU
-    /// and returns the metadata. Any mismatch deletes the entry and returns `Err`.
+    /// Validates every payload byte needed for an endpoint or chain-boundary hit (streaming),
+    /// touches LRU and returns the resolved load metadata. Chain hits verify only the KV
+    /// prefix bytes and the state slice they actually need.
     pub fn validate(&mut self, hash: u64) -> Result<L3ResolvedEntry> {
+        if self.entries.contains_key(&hash) {
+            return self.validate_endpoint(hash);
+        }
+        if let Some(chain) = self.chain_index.get(&hash).copied() {
+            return self.validate_chain(hash, chain);
+        }
+        self.metrics.misses = self.metrics.misses.saturating_add(1);
+        bail!("L3 entry {hash:016x} not indexed")
+    }
+
+    fn endpoint_validate_targets(meta: &L3EntryMeta) -> (usize, usize) {
+        let nr = meta.n_ranks as usize;
+        let kv_ranks = if meta.kv_shared { 1 } else { nr };
+        let state_ranks = if meta.state_bytes == 0 {
+            0
+        } else if meta.state_shared {
+            1
+        } else {
+            nr
+        };
+        (kv_ranks, state_ranks)
+    }
+
+    fn validate_endpoint(&mut self, hash: u64) -> Result<L3ResolvedEntry> {
         let t0 = Instant::now();
         let meta = match self.entries.get(&hash) {
             Some(s) => s.meta.clone(),
@@ -441,19 +642,9 @@ impl L3DiskCache {
             }
         };
         let dir = l3_entry_dir(&self.cfg.root, hash);
-        let nr = meta.n_ranks as usize;
         let kv_len = meta.n_blocks * meta.kv_block_bytes;
         let mut read_bytes = 0u64;
-        // Shared entries read/validate ONE stored copy (rank 0); legacy entries validate every
-        // rank file. `read_bytes` therefore counts bytes actually read from the tier.
-        let kv_ranks = if meta.kv_shared { 1 } else { nr };
-        let state_ranks = if meta.state_bytes == 0 {
-            0
-        } else if meta.state_shared {
-            1
-        } else {
-            nr
-        };
+        let (kv_ranks, state_ranks) = Self::endpoint_validate_targets(&meta);
         for r in 0..kv_ranks {
             let p = l3_kv_rank_path(&dir, r);
             let ok = hash_file(&p, 0)
@@ -483,6 +674,70 @@ impl L3DiskCache {
         Ok(L3ResolvedEntry {
             meta,
             entry_dir: dir,
+            root: self.cfg.root.clone(),
+            entry_hash: hash,
+            state_path: PathBuf::new(),
+            state_offset: 0,
+            chain: false,
+        })
+    }
+
+    fn validate_chain(&mut self, hash: u64, chain: ChainRef) -> Result<L3ResolvedEntry> {
+        let t0 = Instant::now();
+        let Some(parent_meta) = self.entries.get(&chain.parent).map(|s| s.meta.clone()) else {
+            self.chain_index.remove(&hash);
+            self.metrics.misses = self.metrics.misses.saturating_add(1);
+            bail!("L3 chain entry {hash:016x}: parent missing");
+        };
+        let dir = l3_entry_dir(&self.cfg.root, chain.parent);
+        let kv_path = l3_kv_rank_path(&dir, 0);
+        let prefix_len = chain.n_blocks * self.cfg.kv_block_bytes as u64;
+        let kv_ok = hash_file_prefix(&kv_path, prefix_len)
+            .map(|(len, sum)| len == prefix_len && sum == chain.kv_prefix_hash)
+            .unwrap_or(false);
+        if !kv_ok {
+            self.invalidate(chain.parent);
+            self.metrics.validate_failures = self.metrics.validate_failures.saturating_add(1);
+            self.metrics.misses = self.metrics.misses.saturating_add(1);
+            bail!("L3 chain entry {hash:016x}: kv prefix checksum mismatch");
+        }
+        let states_path = dir.join(L3_CHAIN_STATES_FILE);
+        let state_ok = File::open(&states_path)
+            .and_then(|f| {
+                let mut buf = vec![0u8; chain.state_len as usize];
+                f.read_exact_at(&mut buf, chain.state_offset)?;
+                Ok(xxh64(&buf, 0))
+            })
+            .map(|sum| sum == chain.state_hash)
+            .unwrap_or(false);
+        if !state_ok {
+            self.invalidate(chain.parent);
+            self.metrics.validate_failures = self.metrics.validate_failures.saturating_add(1);
+            self.metrics.misses = self.metrics.misses.saturating_add(1);
+            bail!("L3 chain entry {hash:016x}: chain state checksum mismatch");
+        }
+        let tick = self.bump_tick();
+        let mut meta = parent_meta.clone();
+        meta.hash = hash;
+        meta.token_count = chain.token_count;
+        meta.n_blocks = chain.n_blocks;
+        meta.state_bytes = chain.state_len;
+        meta.lru_tick = tick;
+        meta.kv_checksums = vec![chain.kv_prefix_hash; self.cfg.n_ranks];
+        meta.state_checksums = vec![chain.state_hash; self.cfg.n_ranks];
+        let read_bytes = prefix_len.saturating_add(chain.state_len);
+        self.metrics.hits = self.metrics.hits.saturating_add(1);
+        self.metrics.read_bytes = self.metrics.read_bytes.saturating_add(read_bytes);
+        self.metrics.last_hit_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        self.touch(chain.parent);
+        Ok(L3ResolvedEntry {
+            meta,
+            entry_dir: dir,
+            root: self.cfg.root.clone(),
+            entry_hash: chain.parent,
+            state_path: states_path,
+            state_offset: chain.state_offset,
+            chain: true,
         })
     }
 
@@ -497,13 +752,24 @@ impl L3DiskCache {
         self.metrics.misses = self.metrics.misses.saturating_add(1);
     }
 
-    /// Removes an entry and its directory.
+    /// Removes an endpoint entry (and its chain boundaries) or a single chain boundary.
     pub fn remove_entry(&mut self, hash: u64) {
-        let was_shared = self.shared_protected == Some(hash);
+        if !self.entries.contains_key(&hash) && self.chain_index.remove(&hash).is_some() {
+            return;
+        }
+        let was_shared = self.shared_protected == Some(hash)
+            || self
+                .shared_protected
+                .and_then(|s| self.chain_index.get(&s))
+                .is_some_and(|c| c.parent == hash);
         self.deferred_shared_evict.remove(&hash);
         if let Some(slot) = self.entries.remove(&hash) {
             self.lru.remove(&slot.meta.lru_tick);
-            self.used_bytes = self.used_bytes.saturating_sub(slot.meta.total_bytes());
+            self.used_bytes = self
+                .used_bytes
+                .saturating_sub(slot.meta.total_bytes())
+                .saturating_sub(slot.extra_bytes);
+            self.chain_index.retain(|_, c| c.parent != hash);
             let _ = fs::remove_dir_all(l3_entry_dir(&self.cfg.root, hash));
             self.persist_index();
         }
@@ -513,24 +779,38 @@ impl L3DiskCache {
         }
     }
 
+    /// Removes one endpoint entry without changing the shared-prefix protection marker (used
+    /// for deferred old-shared eviction); chain children go with it.
+    fn evict_endpoint_now(&mut self, hash: u64) {
+        if let Some(slot) = self.entries.remove(&hash) {
+            self.lru.remove(&slot.meta.lru_tick);
+            self.used_bytes = self
+                .used_bytes
+                .saturating_sub(slot.meta.total_bytes())
+                .saturating_sub(slot.extra_bytes);
+            self.chain_index.retain(|_, c| c.parent != hash);
+            let _ = fs::remove_dir_all(l3_entry_dir(&self.cfg.root, hash));
+            self.metrics.evictions = self.metrics.evictions.saturating_add(1);
+            self.persist_index();
+        }
+    }
+
     /// Hash of the persistent shared-prefix checkpoint currently protected from LRU eviction.
     pub fn shared_protected_hash(&self) -> Option<u64> {
         self.shared_protected
     }
 
     /// True when `hash` was observed as a true multi-tail shared-prefix boundary (or is the
-    /// currently protected shared prefix). Warm requests with a short uncached tail may skip
-    /// ordinary L3 endpoint writes on the first-token critical path, but always persist these.
+    /// currently protected shared prefix).
     pub fn is_shared_save_candidate(&self, hash: u64) -> bool {
         self.shared_protected == Some(hash)
             || self.pending_shared.contains(&hash)
             || self.shared_branch_seen.contains_key(&hash)
     }
 
-    /// Records a multi-tail shared-prefix branch boundary. The first entry that is already
-    /// committed is promoted immediately; otherwise promotion happens when its checkpoint is
-    /// committed. Promoting a different prefix automatically evicts the previous protected
-    /// shared-prefix entry from the index and disk (and updates the restart manifest).
+    /// Records a multi-tail shared-prefix branch boundary. The first entry/boundary that is
+    /// already committed is promoted immediately; otherwise promotion happens when its
+    /// checkpoint is committed.
     pub fn note_shared_branch(&mut self, hash: u64) -> bool {
         if hash == 0 {
             return false;
@@ -545,7 +825,7 @@ impl L3DiskCache {
         if observations < SHARED_PREFIX_MIN_OBSERVATIONS {
             return false;
         }
-        if self.entries.contains_key(&hash) {
+        if self.contains(hash) {
             self.promote_shared_prefix(hash, true);
             true
         } else {
@@ -554,67 +834,66 @@ impl L3DiskCache {
         }
     }
 
+    fn mark_protected(&mut self, hash: u64, protected: bool) {
+        if let Some(eh) = self.entry_hash_for(hash)
+            && let Some(slot) = self.entries.get_mut(&eh)
+        {
+            slot.shared_protected = protected;
+        }
+    }
+
     fn promote_shared_prefix(&mut self, hash: u64, count_eviction: bool) {
-        if !self.entries.contains_key(&hash) {
+        let Some(parent) = self.entry_hash_for(hash) else {
             self.pending_shared.insert(hash);
             return;
-        }
+        };
         if self.shared_protected == Some(hash) {
-            if let Some(slot) = self.entries.get_mut(&hash) {
-                slot.shared_protected = true;
-            }
+            self.mark_protected(hash, true);
             self.touch(hash);
             self.persist_shared_prefix();
             return;
         }
         let old = self.shared_protected.replace(hash);
-        if let Some(slot) = self.entries.get_mut(&hash) {
-            slot.shared_protected = true;
-        }
         if let Some(old_hash) = old
             && old_hash != hash
         {
-            let old_pinned = self.entries.get(&old_hash).is_some_and(|s| s.pinned > 0);
-            if old_pinned {
-                // An in-flight L3 load still needs the old file; demote it now and delete it
-                // as soon as the last pin drops (never remove read-only data under the worker).
-                if let Some(slot) = self.entries.get_mut(&old_hash) {
-                    slot.shared_protected = false;
-                }
-                self.deferred_shared_evict.insert(old_hash);
-            } else if let Some(old_slot) = self.entries.remove(&old_hash) {
-                self.lru.remove(&old_slot.meta.lru_tick);
-                self.used_bytes = self.used_bytes.saturating_sub(old_slot.meta.total_bytes());
-                let _ = fs::remove_dir_all(l3_entry_dir(&self.cfg.root, old_hash));
-                if count_eviction {
-                    self.metrics.evictions = self.metrics.evictions.saturating_add(1);
+            if let Some(old_parent) = self.entry_hash_for(old_hash) {
+                let old_is_endpoint = old_hash == old_parent;
+                let pinned = self
+                    .entries
+                    .get(&old_parent)
+                    .is_some_and(|s| s.pinned > 0);
+                if old_is_endpoint && !pinned {
+                    if count_eviction {
+                        self.metrics.evictions = self.metrics.evictions.saturating_add(1);
+                    }
+                    self.evict_endpoint_now(old_hash);
+                } else if old_is_endpoint && pinned {
+                    self.deferred_shared_evict.insert(old_parent);
+                    self.mark_protected(old_hash, false);
+                } else {
+                    self.mark_protected(old_hash, false);
                 }
             }
         }
+        // If the new shared hash is a chain boundary inside a different entry, make sure the
+        // old parent protection was not left stale; re-mark the new parent.
+        self.mark_protected(hash, true);
+        let _ = parent;
         self.touch(hash);
         self.persist_shared_prefix();
     }
 
     fn persist_shared_prefix(&self) {
-        let dst = shared_prefix_path(&self.cfg.root);
         if let Some(hash) = self.shared_protected {
-            let mut buf = [0u8; 16];
-            buf[..8].copy_from_slice(SHARED_PREFIX_MAGIC);
-            buf[8..].copy_from_slice(&hash.to_le_bytes());
-            let tmp = self.cfg.root.join("shared_prefix.tmp");
-            if let Ok(mut f) = File::create(&tmp)
-                && f.write_all(&buf).is_ok()
-            {
-                let _ = fs::rename(&tmp, &dst);
-            }
+            write_shared_prefix(&self.cfg.root, hash);
         } else {
-            let _ = fs::remove_file(&dst);
+            let _ = fs::remove_file(shared_prefix_path(&self.cfg.root));
         }
     }
 
-    /// Reserves space for one entry, evicting LRU unpinned entries as needed. Returns a
-    /// reservation whose `.tmp-<hash>` directory the workers write into; `already_cached` means a
-    /// valid entry for `hash` already exists (workers need not write anything).
+    /// Reserves space for one entry before workers write it. Returns `None` if the same entry
+    /// is already valid, the cache is full of protected entries, or the reservation fails.
     pub fn begin_write(&mut self, req: &L3WriteRequest) -> Option<L3WriteReservation> {
         if req.hash == 0 || req.n_blocks == 0 || req.token_count == 0 {
             return None;
@@ -676,8 +955,8 @@ impl L3DiskCache {
         })
     }
 
-    /// Commits a reservation once all ranks wrote their files + sums: validates the per-rank
-    /// summaries, writes `meta` atomically and renames `.tmp-<hash>` into `entries/<hash16>`.
+    /// Commits a reservation once workers wrote their files + sums: validates summaries, reads
+    /// the optional chain manifest, writes `meta` atomically and renames `.tmp-<hash>`.
     pub fn commit_write(&mut self, hash: u64) -> Option<L3EntryMeta> {
         let pending = self.pending.remove(&hash)?;
         let res = self.finish_commit(hash, &pending);
@@ -693,7 +972,6 @@ impl L3DiskCache {
         let nr = self.cfg.n_ranks;
         let kv_shared = self.cfg.kv_shared;
         let state_shared = self.cfg.state_shared;
-        // Shared entries are staged by rank 0 only (`sum.r0`); legacy entries by every rank.
         let mut sums = Vec::with_capacity(if kv_shared { 1 } else { nr });
         sums.push(read_rank_sum(dir, 0).ok()?);
         if !kv_shared {
@@ -719,7 +997,7 @@ impl L3DiskCache {
             return None;
         }
         let n_blocks = kv_len / self.cfg.kv_block_bytes as u64;
-        let actual = l3_entry_bytes_for(
+        let base_bytes = l3_entry_bytes_for(
             n_blocks,
             self.cfg.kv_block_bytes as u64,
             nr,
@@ -727,6 +1005,38 @@ impl L3DiskCache {
             kv_shared,
             state_shared,
         );
+        // Optional chain manifest + state blobs bundled with this endpoint entry.
+        let chain_states_len = fs::metadata(dir.join(L3_CHAIN_STATES_FILE))
+            .map(|m| m.len())
+            .unwrap_or(0);
+        let mut chain_refs: Vec<(u64, ChainRef)> = Vec::new();
+        if let Ok(records) = read_chain_manifest(dir) {
+            for r in records {
+                if r.n_blocks == 0
+                    || r.n_blocks >= n_blocks
+                    || r.token_count != r.n_blocks * self.cfg.block_size as u64
+                    || r.state_len == 0
+                    || r.state_offset.saturating_add(r.state_len) > chain_states_len
+                    || r.hash == hash
+                {
+                    continue;
+                }
+                chain_refs.push((
+                    r.hash,
+                    ChainRef {
+                        parent: hash,
+                        token_count: r.token_count,
+                        n_blocks: r.n_blocks,
+                        state_offset: r.state_offset,
+                        state_len: r.state_len,
+                        state_hash: r.state_hash,
+                        kv_prefix_hash: r.kv_prefix_hash,
+                    },
+                ));
+            }
+        }
+        let chain_extra = entry_extra_bytes(dir);
+        let actual = base_bytes.saturating_add(chain_extra);
         if actual > self.cfg.max_bytes {
             return None;
         }
@@ -775,23 +1085,56 @@ impl L3DiskCache {
         fs::rename(dir, &pending.final_dir).ok()?;
         if let Some(old) = self.entries.remove(&hash) {
             self.lru.remove(&old.meta.lru_tick);
-            self.used_bytes = self.used_bytes.saturating_sub(old.meta.total_bytes());
+            self.used_bytes = self
+                .used_bytes
+                .saturating_sub(old.meta.total_bytes())
+                .saturating_sub(old.extra_bytes);
+            self.chain_index.retain(|_, c| c.parent != hash);
         }
-        let pending_shared = self.pending_shared.remove(&hash);
-        let keep_protected = pending_shared || self.shared_protected == Some(hash);
         self.entries.insert(
             hash,
             EntrySlot {
                 meta: meta.clone(),
                 pinned: 0,
-                shared_protected: keep_protected,
+                shared_protected: false,
+                extra_bytes: chain_extra,
             },
         );
         self.lru.insert(tick, hash);
+        for (ch, cref) in &chain_refs {
+            if !self.entries.contains_key(ch) {
+                self.chain_index.insert(*ch, *cref);
+            }
+        }
         self.metrics.writes = self.metrics.writes.saturating_add(1);
         self.metrics.write_bytes = self.metrics.write_bytes.saturating_add(actual);
-        if pending_shared {
-            self.promote_shared_prefix(hash, true);
+        // Promote a pending shared boundary if it matches this endpoint or one of its chain
+        // boundaries.
+        let mut promote_hash = if self.pending_shared.remove(&hash) {
+            Some(hash)
+        } else {
+            None
+        };
+        if promote_hash.is_none() {
+            for (ch, _) in &chain_refs {
+                if self.pending_shared.remove(ch) {
+                    promote_hash = Some(*ch);
+                    break;
+                }
+            }
+        }
+        if let Some(sp) = self.shared_protected
+            && (sp == hash
+                || self
+                    .chain_index
+                    .get(&sp)
+                    .is_some_and(|c| c.parent == hash))
+            && let Some(slot) = self.entries.get_mut(&hash)
+        {
+            slot.shared_protected = true;
+        }
+        if let Some(ph) = promote_hash {
+            self.promote_shared_prefix(ph, true);
         }
         self.persist_index();
         Some(meta)
@@ -813,52 +1156,58 @@ impl L3DiskCache {
         self.evict_for_excluding(need, 0)
     }
 
+    /// Evicts the highest-score unprotected entry: `score = idle_ticks / size_MiB`, i.e. old
+    /// and small prefixes go first (small prefixes are cheap to restore), while large recently
+    /// accessed prefixes are kept. Ties fall back to LRU order / smaller hash.
     fn evict_for_excluding(&mut self, need: u64, keep: u64) -> bool {
         loop {
             if self.used_bytes + need <= self.cfg.max_bytes {
                 return true;
             }
-            let victim = self.lru.iter().find_map(|(&tick, &hash)| {
-                if hash == keep {
-                    return None;
+            let now_tick = self.tick;
+            let mut victim: Option<(f64, u64, u64)> = None;
+            for (&hash, slot) in &self.entries {
+                if hash == keep || self.is_entry_protected(hash) {
+                    continue;
                 }
-                self.entries
-                    .get(&hash)
-                    .filter(|s| {
-                        s.pinned == 0 && !s.shared_protected && !self.pending.contains_key(&hash)
-                    })
-                    .map(|_| (tick, hash))
-            });
-            let Some((tick, hash)) = victim else {
+                let idle = now_tick.saturating_sub(slot.meta.lru_tick) as f64;
+                let bytes = slot
+                    .meta
+                    .total_bytes()
+                    .saturating_add(slot.extra_bytes)
+                    .max(1);
+                let size_mb = bytes as f64 / (1024.0 * 1024.0);
+                let score = idle / size_mb;
+                let replace = match victim {
+                    None => true,
+                    Some((best_score, best_hash, best_tick)) => {
+                        score > best_score
+                            || (score == best_score
+                                && (slot.meta.lru_tick, hash) < (best_tick, best_hash))
+                    }
+                };
+                if replace {
+                    victim = Some((score, hash, slot.meta.lru_tick));
+                }
+            }
+            let Some((_, hash, _)) = victim else {
                 return false;
             };
-            self.lru.remove(&tick);
-            if let Some(slot) = self.entries.remove(&hash) {
-                self.used_bytes = self.used_bytes.saturating_sub(slot.meta.total_bytes());
-                self.metrics.evictions = self.metrics.evictions.saturating_add(1);
-                let _ = fs::remove_dir_all(l3_entry_dir(&self.cfg.root, hash));
-            }
+            self.evict_endpoint_now(hash);
         }
     }
 
     fn enforce_cap(&mut self) {
         if !self.evict_for(0) {
-            // Every remaining entry is pinned/shared-protected (not possible right after open).
-            // First drop unprotected entries; only if a protected entry alone exceeds the cap
-            // (e.g. cap was shrunk after restart) drop it too.
             let hashes: Vec<u64> = self.entries.keys().copied().collect();
             for &h in &hashes {
                 if self.used_bytes <= self.cfg.max_bytes {
                     break;
                 }
-                if self
-                    .entries
-                    .get(&h)
-                    .is_some_and(|s| s.pinned > 0 || s.shared_protected)
-                {
+                if self.is_entry_protected(h) {
                     continue;
                 }
-                self.remove_entry(h);
+                self.evict_endpoint_now(h);
             }
             for h in hashes {
                 if self.used_bytes <= self.cfg.max_bytes {
@@ -886,7 +1235,6 @@ impl L3DiskCache {
         }
     }
 }
-
 #[cfg(test)]
 #[path = "l3_disk_tests.rs"]
 mod tests;
